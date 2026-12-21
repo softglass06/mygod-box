@@ -45,7 +45,7 @@ def run(browser,srv):
     page.wait_for_selector('.earth .bust')
     click('closeModal')
     click('ledger')
-    assert page.locator('.stockline').count()==5
+    assert page.locator('.stockline').count()==6
     click('closeModal')
     click('moreWorld')
     click('town')

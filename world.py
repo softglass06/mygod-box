@@ -297,7 +297,7 @@ def upgrade(w):
             larger['tiles'][y][:len(row)] = row
         w['map'] = larger
         refresh_forage(w)
-    if w.get('saveVersion') not in (51,60,70):migrate_names(w)
+    if w.get('saveVersion') not in (51,60,70,80):migrate_names(w)
     w.setdefault('weather', {})
     for k in ('rain_until', 'flood_until', 'drought_until', 'plague_until'):
         w['weather'].setdefault(k, 0)
@@ -480,6 +480,7 @@ def advance_day(w):
     import encounters
     busy=encounters.play(w,d,rnd)
     import land
+    busy.update(p['id'] for p in alive_people(w) if p.get('madUntil',0)>d)
     land.step(w,d,busy)
     town.step(w,d,busy)
     import wild
@@ -506,7 +507,7 @@ def advance_day(w):
                 add_memory(p, d, '这一场寒热总算退了。')
                 add_notice(w, 'heal', f"{p['name']}的寒热退了。", p['id'])
             else:
-                risk = 0.015 * (0.25 if has_med else 1.0) * (0.5 if w['altars'] else 1.0)
+                risk = 0.015 * (2 if p.get('meatDays',0)>30 else 1) * (0.25 if has_med else 1.0) * (0.5 if w['altars'] else 1.0)
                 if rnd.random() < risk:
                     kill(w, p, d, '死于瘟疫', rnd)
                 continue
@@ -834,19 +835,26 @@ def person_step(w, p, d, rnd):
 
 def move_toward(w, p, rnd):
     tx, ty = p['tx'], p['ty']
-    step = 0.8
+    import ecology as E
+    z=w.get('wild',{})
+    wind=E.rank(z,p,'风')
+    storm=E.rank(z,p,'雷')
+    step = .8+.45*wind
+    if storm and w['day']%max(1,4-storm)==0 and walkable(w,round(tx),round(ty)) and abs(tx-p['x'])+abs(ty-p['y'])<=storm*6:
+        p.update(x=tx,y=ty,speech=dict(kind='雷',text='闪现',until=w['day']+1))
+        return
     moved = False
     dx, dy = tx - p['x'], ty - p['y']
     if abs(dx) > 0.06:
         s = min(step, abs(dx))
         nx = p['x'] + (s if dx > 0 else -s)
-        if 0 <= nx < w['map']['w'] and (walkable(w, int(round(nx)), int(round(p['y']))) or int(round(nx)) == tx):
+        if 0 <= nx < w['map']['w'] and (wind==3 or walkable(w, int(round(nx)), int(round(p['y']))) or int(round(nx)) == tx):
             p['x'] = round(nx, 2)
             moved = True
     if abs(dy) > 0.06:
         s = min(step, abs(dy))
         ny = p['y'] + (s if dy > 0 else -s)
-        if 0 <= ny < w['map']['h'] and (walkable(w, int(round(p['x'])), int(round(ny))) or int(round(ny)) == ty):
+        if 0 <= ny < w['map']['h'] and (wind==3 or walkable(w, int(round(p['x'])), int(round(ny))) or int(round(ny)) == ty):
             p['y'] = round(ny, 2)
             moved = True
     if not moved:
@@ -902,7 +910,7 @@ def forage_gain(w, p, d):
         gain = int(round(gain * 1.75))
     if d < w['weather'].get('drought_until', 0) or d < w['weather'].get('flood_until', 0):
         gain = max(2, gain // 2)
-    return gain
+    return max(1,gain-1) if p.get("meatDays",0)>30 else gain
 
 
 def resolve_acting(w, p, d, rnd):
@@ -1123,6 +1131,7 @@ def kill(w, p, d, cause, rnd=None,confirmed=False):
     import wild
     wild.death(w,p)
     p.pop('slayer',None)
+    p.pop('beastKiller',None)
     p['alive'] = False
     p['died_day'] = d
     p['cause'] = cause
@@ -1915,7 +1924,7 @@ def person_view(w, p):
         'watched': p['watched'],
         'abilities': p.get('abilities', []),
         'abilitySrc': p.get('ability_src', {}),
-        'familyText':souls.family(w,p),'ideas':p.get('ideas',[]),'shield':p.get('shield',0),'plan':p.get('plan'),'awareWatch':p.get('awareWatch'),'epitaph':p.get('epitaph'),'mined':p.get('mined',0),
+        'meatDays':p.get('meatDays',0),'madUntil':p.get('madUntil',0),'pathElement':p.get('pathElement'),'familyText':souls.family(w,p),'ideas':p.get('ideas',[]),'shield':p.get('shield',0),'plan':p.get('plan'),'awareWatch':p.get('awareWatch'),'epitaph':p.get('epitaph'),'mined':p.get('mined',0),
         'cuts':p.get('cuts',0),'speech':p.get('speech'), 'echo':p.get('echo'),
         'twists': twists, 'rel': rels,
         'memory': p['memory'][-8:],

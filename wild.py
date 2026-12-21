@@ -2,6 +2,7 @@
 import random
 import world as W
 import land
+import ecology as E
 
 def name(w,rng,used,parent=''):
     stage=w.get('wild',{}).get('script',0)
@@ -14,7 +15,7 @@ def name(w,rng,used,parent=''):
     return '阿'+str(len(used)+1)
 
 def init(w):
-    if 'wild' in w:return w['wild']
+    if 'wild' in w:return E.setup(w)
     import town
     t=town.data(w)
     r=random.Random(w['seed']+741)
@@ -32,14 +33,14 @@ def init(w):
         animals.append(dict(id='beast'+str(i),kind=k,x=x,y=y))
     spirits={}
     for element,kind in zip('火水风土雷',('火狐','水鹿','风狼','岩羊','雷狼')):
-        for i in range(6):
+        for i in range(8+4*(w["map"]["w"]//80-1)):
             uid=element+str(i+1)
             spirits[uid]=uid
             x,y=W.nearest_walkable(w,r.randrange(3,46),r.randrange(2,29))
             animals.append(dict(id=uid,kind=kind,x=x,y=y))
     w['wild']=dict(rocks=rocks,animals=animals,herd=0,log=[],trend=[],script=0,stumps=[],
         spirits=spirits)
-    return w['wild']
+    return E.setup(w)
 
 def record(w,msg,p=None):
     z=w['wild']
@@ -52,7 +53,7 @@ def transfer(w,old,new):
         if v==old:
             w['wild']['spirits'][k]=new['id'] if new else None
             record(w,(new['name']+'继承了' if new else '无人承接，封存了')+k+'号特性。',new)
-            if new:
+            if new and E.absorb(w,new,k):
                 import souls
                 n=power(z=w['wild'],pid=new['id'],element=k[0])
                 if n in (1,3,5):
@@ -72,6 +73,10 @@ def rank(n):
 def death(w,p):
     z=w.get('wild',{})
     if p['id'] not in z.get('spirits',{}).values():return
+    beast=next((a for a in z['animals'] if a['id']==p.get('beastKiller')),None)
+    if beast:
+        E.evolve(w,beast,p['id'])
+        return
     killer=W.by_id(w,p.get('slayer'))
     # 无人击杀时留在遗体中，复生后仍属原主。
     if killer and killer['alive']:transfer(w,p['id'],killer)
@@ -83,8 +88,10 @@ def step(w,d,busy):
     t=town.data(w)
     r=random.Random(w['seed']+d*557)
     people=W.alive_people(w)
+    E.daily(w,d,busy,people)
+    people=W.alive_people(w)
     if d%5==0 or not z['trend']:
-        z['trend']=(z['trend']+[[d,len(people),int(w['stockpile']),w.get('wood',0),t['stone'],t['iron']]])[-73:]
+        z['trend']=(z['trend']+[[d,len(people),int(w['stockpile']),w.get('wood',0),t['stone'],t['iron'],z['meat']]])[-73:]
     if d%30==0:
         writing=any(a['hp'] and a['kind']=='图书馆' for a in t['sites'])
         if not z['script'] and (writing or t['books']):
@@ -93,19 +100,17 @@ def step(w,d,busy):
         elif z['script']==1 and writing and d-z['literate']>=180:
             z['script']=2
             record(w,'书馆传字已久，家族开始给新生儿取姓和书名。')
-    for s in z['stumps'][:]:
-        x,y,due=s
-        if d>=due:
-            if W.tile_at(w,x,y)==0 and not town.taken(w,x,y) and not any([x,y]==a[:2] for a in z['rocks']) and all((p['x'],p['y'])!=(x,y) for p in people):
-                W._tiles(w)[y][x]=3
-                W.refresh_forage(w)
-            z['stumps'].remove(s)
+    if z.get('planting'):
+        E.plant(w,people,busy,d)
+    if d%60==0:
+        z['stumps']=[s for s in z['stumps'] if W.tile_at(w,*s[:2])==0]
+    if w.get('danger'):return
     if not people:return
-    adults=[p for p in people if W.age_years(w,p)>=16 and not W.is_sick(w,p) and p['id']!=(w.get('visit') or {}).get('id')]
+    adults=[p for p in people if W.age_years(w,p)>=16 and not W.is_sick(w,p) and p['id']!=(w.get('visit') or {}).get('id') and p.get('madUntil',0)<=d]
     spirits=z['spirits']
     if d%10==0:
         for owner in people:
-            fire,water,wind,earth,storm=[rank(power(z,owner['id'],e)) for e in '火水风土雷']
+            fire,water,wind,earth,storm=[E.rank(z,owner,e) for e in '火水风土雷']
             w['stockpile']+=water*2+fire
             w['steam']['insight']+=storm*2+max(0,fire-1)
             if earth:owner['stoneUntil']=d+earth*2
@@ -131,51 +136,68 @@ def step(w,d,busy):
     animals=z['animals']
     hunt=z.get('hunt')
     for a in animals:
-        if hunt and hunt['target']==a['id']:continue
+        if a.get('prey') or a['id'] in z['raiders'] or (hunt and hunt['target']==a['id']):continue
         if d%3:continue
         dx,dy=r.choice([(1,0),(-1,0),(0,1),(0,-1)])
         x,y=a['x']+dx,a['y']+dy
         if W.walkable(w,x,y):a.update(x=x,y=y)
     if d%30==0:
-        if z['herd']>=2:
+        if z['herd']>=2 and z['meat']<max(18,len(people)*4):
             z['herd']+=1
-            if z['herd']>6 or w['stockpile']<20:
+            if z['herd']>6 or z['meat']<8:
                 z['herd']-=1
-                w['stockpile']+=18
+                z['meat']+=18
                 record(w,'牧人宰羊，入仓十八份肉。')
         for k in ('羊','鹿'):
             group=[a for a in animals if a['kind']==k]
             if 2<=len(group)<7:animals.append(dict(group[0],id=k+str(d)))
     free=[p for p in adults if p['id'] not in busy and p['state']!='pray']
-    if not hunt and d%24==0 and free:
+    if not hunt and d%24==0 and free and w['stockpile']>12:
         choices=[a for a in animals if a['id'] not in spirits.values() or (d>=180 and len(free)>=2)]
+        choices=[a for a in choices if a['id'] not in z['raiders'] and (not a.get('flying') or z['bows']) and any(E.distance(p,a)<=24 for p in free)]
+        if z['meat']>=max(12,len(people)*3) and z['herd']>=2:
+            choices=[a for a in choices if a.get('species') and d%120==0]
         if not choices:return
+        food=[a for a in choices if not a.get('species')]
+        if z['meat']<8 and food and d%120:choices=food
         a=r.choice(choices)
         if d>=180 and d%120==0 and len(free)>=2:a=next((b for b in choices if b['id'] in spirits.values()),a)
-        party=sorted(free,key=lambda p:p['job']!='猎人')[:3 if a['id'] in spirits.values() else 1]
+        party=sorted(free,key=lambda p:(p['job']!='猎人',E.distance(p,a)))[:min(3,max(2,len(people)-2)) if a['id'] in spirits.values() else 1]
         hunt=z['hunt']=dict(target=a['id'],party=[p['id'] for p in party],until=d+26)
     if not hunt:return
-    a=next(b for b in animals if b['id']==hunt['target'])
+    a=next((b for b in animals if b['id']==hunt['target']),None)
+    if not a or (a.get('flying') and not z['bows']):
+        z.pop('hunt')
+        return
     party=[p for p in free if p['id'] in hunt['party']]
-    if d>hunt['until'] or len(party)!=len(hunt['party']):
+    if w['stockpile']<6 or d>hunt['until'] or len(party)!=len(hunt['party']):
         z.pop('hunt')
         return
     ready=True
     for p in party:
         busy.add(p['id'])
         p.update(state='idle',task=None,tx=None,ty=None,speech=dict(kind='追猎',text='看，那头'+a['kind']+'！',until=d+1))
-        if abs(p['x']-a['x'])+abs(p['y']-a['y'])<=1:continue
+        if E.distance(p,a)<=(7 if z['bows'] else 1):continue
+        if E.rank(z,p,'风')==3:
+            flyer=dict(p,flying=True)
+            for _ in range(3):E.approach(w,flyer,a,r)
+            p.update(x=flyer['x'],y=flyer['y'])
+            ready=False
+            continue
         path=land.route(w,p,{(a['x'],a['y'])})
-        if path and path[1]:p['x'],p['y']=path[1][0]
+        if path and path[1]:
+            stride=max(1+E.rank(z,p,'风'),E.rank(z,p,'雷')*3)
+            p['x'],p['y']=path[1][min(len(path[1]),stride)-1]
         ready=False
     if not ready:return
     z.pop('hunt')
     if a['id'] in spirits.values():
-        fire=max(rank(power(z,q['id'],'火')) for q in party)
+        fire=max(E.rank(z,q,'火') for q in party)
         if fire==3:
             z['flames']=[[a['x']+i,a['y']+j,d+4] for i in range(-2,3) for j in range(-2,3) if i*i+j*j<=5]
             record(w,'烈焰漫过猎场，'+a['kind']+'陷入火海。')
         chance=min(.94,.06+.09*len(party)+.06*len(w['steam']['inventions'])+.06*fire+.12*(t['iron']>=4))
+        chance=max(.04,chance-.07*(a.get('strength',1)-1))
         if d<600:chance=min(chance,.18)
         if r.random()>chance:
             q=r.choice(party)
@@ -183,6 +205,9 @@ def step(w,d,busy):
             if r.random()<.055:W.kill(w,q,d,'被'+a['kind']+'反杀',r)
             else:q['hunger']=min(95,q['hunger']+20)
             return
+    if a.get('species'):
+        k=a['species']
+        z['losses'][k]=z['losses'].get(k,0)+1
     animals.remove(a)
     p=r.choice(party)
     if a['id'] in spirits.values() and r.random()<.6:
@@ -191,6 +216,9 @@ def step(w,d,busy):
         z['herd']+=1
         record(w,p['name']+'带回一只活羊，圈养在村边。',p)
     else:
-        w['stockpile']+=15
+        z['meat']+=15
         record(w,'、'.join(q['name'] for q in party)+'猎获'+a['kind']+'，肉食入仓。',p)
+        if a.get('species') and z.get('lesson'):
+            candidates=[q for q in party if q.get('pathElement') in (None,a['id'][0])]
+            if candidates:p=r.choice(candidates)
         transfer(w,a['id'],p)

@@ -61,10 +61,10 @@ class Game:
                 data = json.load(f)
             w = data.get('world')
             if isinstance(w, dict) and w.get('people') and w.get('map'):
-                if w.get('saveVersion')!=70:
-                    backup=self.world_path.with_name('world.before-0.7.json')
+                if w.get('saveVersion')!=80:
+                    backup=self.world_path.with_name('world.before-0.8.json')
                     if not backup.exists():shutil.copyfile(self.world_path,backup)
-                if w.get('saveVersion') not in (60,70):
+                if w.get('saveVersion') not in (60,70,80):
                     backup=self.world_path.with_name('world.before-0.6.json')
                     if not backup.exists():
                         shutil.copyfile(self.world_path,backup)
@@ -76,7 +76,7 @@ class Game:
     def _save(self):
         if not self.world:
             return
-        self.world['saveVersion']=70
+        self.world['saveVersion']=80
         tmp = self.world_path.with_suffix('.tmp')
         with open(tmp, 'w', encoding='utf-8') as f:
             json.dump({'world': self.world, 'rev': self.rev}, f, ensure_ascii=False)
@@ -230,6 +230,14 @@ class Game:
                         world.advance_day(w)
                         if w.get('danger') or not world.alive_people(w):break
                     w['returnNews']=dict(days=w['day']-before,start=start,end=len(world.alive_people(w)))
+                elif op=='replant':
+                    import wild
+                    z=wild.init(w)
+                    x,y=body.get('x'),body.get('y')
+                    if not any(a[:2]==[x,y] for a in z['stumps']) or world.tile_at(w,x,y)!=0 or town.taken(w,x,y):
+                        raise Reject('请选一处空闲的树桩。')
+                    if z.get('planting'):raise Reject('村民正在补种另一棵树。')
+                    z['planting']=[x,y]
                 elif op=='ore':
                     import wild
                     x,y=body.get('x'),body.get('y')

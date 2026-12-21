@@ -13,7 +13,7 @@ def run(browser,url):
     click('entryStart')
     click('speed')
     assert page.locator('#luna').count()==0
-    assert '0.7' in page.text_content('#hud')
+    assert '0.8' in page.text_content('#hud')
     page.evaluate("startIntent({action:'terraform',shape:'育林',tile:[28,12]})")
     click('confirmDecree')
     click('land')

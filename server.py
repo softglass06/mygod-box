@@ -192,7 +192,7 @@ def launch(args, directory):
                     import ctypes
                     ctypes.windll.user32.MessageBoxW(None,
                         '旧版游戏仍在运行。请先从旧版设置里保存并退出，或关闭旧程序，再打开最新版。为保护存档，本次不会启动第二个世界。',
-                        '神说 0.7 · 检测到旧版',0x40)
+                        '神说 0.8 · 检测到旧版',0x40)
                     return
                 return reopen(args, args.port)
             if owner is None and args.data is None:

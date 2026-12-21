@@ -27,7 +27,7 @@ class Elements(unittest.TestCase):
         W.do_resurrect(self.w,self.a,1)
         self.assertEqual(wild.power(self.z,'p1','火'),0)
         self.assertEqual(wild.power(self.z,'p2','火'),6)
-        self.assertEqual(len(self.z['spirits']),30)
+        self.assertEqual(len(self.z['spirits']),40)
 
     def test_prayer(self):
         self.give(1,self.b)
@@ -47,7 +47,7 @@ class Elements(unittest.TestCase):
             W.advance_day(self.w)
             live={a['id'] for a in self.z['animals']}
             self.assertEqual(set(self.z['spirits']),ids)
-            self.assertEqual(ids&live,{k for k,v in self.z['spirits'].items() if v==k})
+            self.assertTrue(set(self.z['spirits'].values())<=live|{p['id'] for p in self.w['people']})
             if self.w['day']<180:self.assertTrue(ids<=live)
         self.assertTrue(any(a[2]==0 for a in self.z['rocks']))
 

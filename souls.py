@@ -123,6 +123,7 @@ def resolve(w,b):
         if (w.get('visit') or {}).get('id')==p['id']:w['visit']=None
         return
     p.pop('slayer',None)
+    p.pop('beastKiller',None)
     p['shield']=max(d+5,*[w['weather'][k] for k in ('flood_until','plague_until','drought_until')])
     p['hunger']=0
     if e['cause']=='寿终正寝':p['lifespan']=max(p['lifespan'],W.display_age(w,p)+3)

@@ -131,7 +131,7 @@ def step(w,d,busy):
                 W.add_notice(w,'world','日晒雨淋，「'+m['kind']+'」的边缘消退了一格。')
     forests={tuple(c[:2]):m for m in marks if m.get('policy') for c in m['cells']}
     job=w.get('logging')
-    if not job and d%12==0 and w['stockpile']>=12:
+    if not job and d%10==0 and w['stockpile']>=12:
         workers=[p for p in W.alive_people(w) if W.age_years(w,p)>=16 and p['id'] not in busy
                  and p['id']!=(w.get('visit') or {}).get('id') and not W.is_sick(w,p)
                  and p['job'] not in ('神学家','史学家','草医','工匠') and p['state']!='pray']
@@ -185,7 +185,7 @@ def step(w,d,busy):
         restore(w,forest,[cell])
     else:
         W._tiles(w)[y][x]=0
-        if 'wild' in w:w['wild']['stumps'].append([x,y,d+180])
+        if 'wild' in w:w['wild']['stumps'].append([x,y,d])
         W.refresh_forage(w)
     w['wood']=w.get('wood',0)+3
     p['cuts']=p.get('cuts',0)+1
