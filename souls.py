@@ -192,14 +192,9 @@ def guide(w,b):
         W.add_notice(w,'miracle',p['name']+'受到警告，神赐已被收回。',p['id'])
     if e['kind']=='问' and p and p['alive']:
         choices=e.get('options') or options(e['text'])
-        line=str(b.get('answer') or '').strip()[:80]
-        if b.get('dream'):
-            if not line:raise Reject('请写下梦中的指引。')
-            if w['mode']=='faith':
-                if w['faith_pool']<3:raise Reject('托梦需要三点信仰。')
-                w['faith_pool']-=3
-            W.do_dream(w,p,line,w['day'])
-        elif b.get('pick') in ('A','B'):line=choices[b['pick']=='B']
+        if b.get('dream'):raise Reject('此操作已取消。')
+        line=''
+        if b.get('pick') in ('A','B'):line=choices[b['pick']=='B']
         if line:
             p['guidance']=line
             W.add_memory(p,w['day'],'神的答复：'+line)
@@ -262,8 +257,9 @@ MANDATES=('赈粮','救病','安抚')
 def empower(w,b):
     p=W.by_id(w,b.get('id'))
     right=b.get('right')
-    if not p or not p['alive'] or not p['watched']:raise Reject('只能授予在世且正被注视的代行。')
-    if right not in (*MANDATES,''):raise Reject('未知权柄。')
+    if not p or not p['alive'] :raise Reject('只能授予在世的人。')
+    if right in MANDATES and not p['watched']:raise Reject('旧式权柄需要关注。')
+    if right not in (*MANDATES,'神使',''):raise Reject('未知权柄。')
     p['mandate']=right
     W.add_memory(p,w['day'],'神授予了我'+right+'的权柄。' if right else '神收回了我的权柄。')
 
@@ -271,6 +267,9 @@ def act_for_god(w,p,d):
     right=p.get('mandate')
     if not right or d<p.get('nextMandate',0) or W.is_sick(w,p) or p.get('rebel'):return
     others=[q for q in W.alive_people(w) if q!=p and abs(q['x']-p['x'])+abs(q['y']-p['y'])<=10]
+    if right=='神使':
+        right=('救病' if any(W.is_sick(w,q) for q in others) else
+               '赈粮' if any(q['hunger']>=40 for q in others) else '安抚')
     if right=='救病':target=next((q for q in others if W.is_sick(w,q)),None)
     elif right=='安抚':target=next((q for q in others if q.get('grief_until',0)>d),None)
     else:target=max((q for q in others if q['hunger']>=40),key=lambda q:q['hunger'],default=None)

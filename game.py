@@ -408,7 +408,7 @@ class Game:
                     k=e['topic']
                     likes[k]=likes.get(k,0)+1
         p['watched'] = not p['watched']
-        if not p['watched']:p.pop('mandate',None)
+
         p['mindRev']=p.get('mindRev',0)+1
         p['awareWatch']=p['watched'] and bool(body.get('aware'))
         w['letters']=[e for e in w.get('letters',[]) if e['pid']!=p['id'] or e['kind'] not in ('荐','问','大事')]
@@ -517,6 +517,7 @@ class Game:
     def submit_intent(self, body):
         w = self._require()
         raw = body.get('intent')
+        if isinstance(raw,dict) and raw.get('action')=='dream':raise Reject('此操作已取消。')
         parsed = intent.normalize(w, raw)
         if parsed.get('action') == 'unknown':
             raise Reject(parsed.get('note') or intent.HINTS)
@@ -545,8 +546,8 @@ class Game:
             raise Reject('同一人只能保留一道扭曲，请分开落言。')
         first=views[0]
         if len(group)>1:
-            if any(x['action'] not in ('twist_love','bless','rain','harvest','dream') for x in group):
-                raise Reject('复合神谕支持扭曲、赐福、托梦、甘霖和丰收。其他权柄请单独施展。')
+            if any(x['action'] not in ('twist_love','bless','rain','harvest') for x in group):
+                raise Reject('复合神谕支持扭曲、赐福、甘霖和丰收。其他权柄请单独施展。')
             cost=sum(x['cost'] for x in views)
             ok=all(x['can_confirm'] for x in views) and (w['mode']=='free' or cost<=w['faith_pool'])
             first=dict(first,title='复合神谕 · 依次生效',understanding=p['words'],

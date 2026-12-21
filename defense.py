@@ -12,7 +12,7 @@ def threats(w,d):
         if a['id'] in z.get('raiders',[]) or (a.get('vengeance') and a.get('until',0)>d):
             result.append(a)
         elif c.get('war') and c.get('relations',{}).get('initiator')!='人族':
-            if any(distance(a,p)<=9 for p in W.alive_people(w)):result.append(a)
+            if abs(a['x']-W.CAMP[0])+abs(a['y']-W.CAMP[1])<=12:result.append(a)
     return result
 
 def move(w,p,goal):
@@ -21,6 +21,10 @@ def move(w,p,goal):
     cells={(x+i,y+j) for i,j in ((0,0),(1,0),(-1,0),(0,1),(0,-1)) if W.walkable(w,x+i,y+j)}
     route=land.route(w,p,cells) if cells else None
     if route:p['x'],p['y']=(route[1] or [route[0]])[0]
+    elif cells:
+        start=round(p['x']),round(p['y'])
+        path=W.walking_path(w,start,min(cells,key=lambda t:abs(start[0]-t[0])+abs(start[1]-t[1])))
+        if path:p['x'],p['y']=path[0]
 
 def protect(w,p):
     guard=W.by_id(w,p.get('escort'))

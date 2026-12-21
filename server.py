@@ -39,7 +39,7 @@ ASSETS = {
     '/ui.css': ('ui.css', 'text/css'),
     '/app.js': ('app.js', 'text/javascript'),
 }
-ACTIONS = {'story','land','probe','silence','archive','enter','leave','walk','talk','journal','start', 'reset', 'speed', 'config', 'decree', 'intent', 'answer', 'confirm', 'cancel', 'watch', 'monologue'}
+ACTIONS = {'story','land','probe','silence','archive','enter','leave','walk','talk','journal','start', 'reset', 'speed', 'config', 'intent', 'answer', 'confirm', 'cancel', 'watch', 'monologue'}
 
 
 # 进程启动时缓存标识，磁盘上的程序被更新后仍能识别旧进程。

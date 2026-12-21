@@ -1,5 +1,4 @@
 'use strict';
-
 /* ==========================================================================
    《神说》像素沙盒 · 前端
    ========================================================================== */
@@ -24,7 +23,7 @@ const ABILITY_DESC = {
   '先知': '能隐约看见命运的纹路：蒸汽灵感积累更快，营地信仰更凝聚。',
   '通感': '能感到旁人的悲喜：营地信仰更凝聚，人心更安稳。',
   '金石手': '敲打金石时如有神助：蒸汽造物的灵感积累更快。',
-  '灵视': '在长久的祈祷中睁开眼，看见了常人看不见的东西。（自悟）',
+  '灵视': '在长久的祈愿中睁开眼，看见了常人看不见的东西。（自悟）',
   '巧手': '摸索久了，手里自然有分寸：采集更多，也更懂机械。（自悟）',
   '静心': '失去过、也熬过来的人：营地少受意外与瘟疫侵扰。（自悟）',
 };
@@ -35,7 +34,7 @@ const DISASTERS = ['洪水', '旱灾', '瘟疫'];
 const DISASTER_DESC = {
   '洪水': '河水漫过河岸：冲走大半存粮，可能有人被卷走；约 12 日内采集减半。',
   '旱灾': '毒日头晒裂田土：立刻折损 25 份存粮；约 18 日内采集减半。',
-  '瘟疫': '寒热在营地蔓延：数人染病卧床，需要医治或祈祷；约 20 日。',
+  '瘟疫': '寒热在营地蔓延：数人染病卧床，需要医治或祈愿；约 20 日。',
 };
 const SHAPES = ['拔山', '引水成湖', '育林'];
 const SHAPE_DESC = {
@@ -50,7 +49,6 @@ const NAME_HINTS = [
   '沉默寡言，认准的事十年不改。心里装着b。',
   '生性倔强，只信亲眼所见。和a从小认识。',
 ];
-
 const C = {
   grass: '#557f4c', grass2: '#59844e', grass3: '#739b56',
   water: '#23658a', water2: '#3487ab', water3: '#74c3cc',
@@ -62,13 +60,12 @@ const C = {
   stone: '#7a8794', stoneDark: '#596470', stoneLight: '#a9b6c2', gold: '#e8c88a',
   skin: '#e3b68d', skin2: '#c9956d',
 };
-
 let S = null;
 let pos = {};
 let selectedId = null;
 let twistPick = null;
 let pausingWorld = false;
-let pendingTwist = null, pendingAbility = null, pendingDream = null;
+let pendingTwist = null, pendingAbility = null;
 let pendingShape = null, pendingDisaster = null;
 let currentPreview = null, currentToken = null, pendingFlow = null, modalKind = null;
 let entryOpen = false, entryStep = 1, entryMode = null;
@@ -80,7 +77,6 @@ let cardCache = { id: null, html: '' };
 let hudCache = '';
 let rafStarted = false;
 let lastFrameT = performance.now();
-
 /* ------------------------------------------------------------------ 工具 */
 function esc(s) {
   return String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -97,7 +93,6 @@ function toast(text) {
   setTimeout(() => el.remove(), 2600);
   while (root.children.length > 3) root.removeChild(root.firstChild);
 }
-
 async function post(action, body = {}) {
   let res;
   try {
@@ -121,7 +116,6 @@ async function post(action, body = {}) {
   }
   return data;
 }
-
 /* ------------------------------------------------------------------ 状态轮询 */
 let gameExited=false;
 async function poll() {
@@ -134,7 +128,6 @@ async function poll() {
   } catch (e) { /* 服务未启动或正在重启 */ }
   finally { polling = false; }
 }
-
 function applyState(s, opts = {}) {
   if(gameExited)return;
   if (!s || typeof s !== 'object') return;
@@ -163,7 +156,6 @@ function applyState(s, opts = {}) {
     closeModal();
     $('#entry').hidden = true;
     $('#game').hidden = false;
-
     startCanvas();
   }
   for (const p of s.people) {
@@ -184,9 +176,7 @@ function applyState(s, opts = {}) {
   checkLetters();
   if (!s.visit) handleNotices(!!opts.fresh);
 }
-
 setInterval(poll, 220);
-
 /* ------------------------------------------------------------------ 入口界面 */
 function starsHtml(seed) {
   let x = (seed * 2654435761) >>> 0;
@@ -198,7 +188,6 @@ function starsHtml(seed) {
   }
   return h + '</div>';
 }
-
 function paintMoon(el){
  const TAU=Math.PI*2,sky=document.querySelector('#sky');
  function rand(seed){let n=seed;return ()=>((n=Math.imul(1664525,n)+1013904223>>>0)/4294967296)}
@@ -250,9 +239,6 @@ function paintMoon(el){
   c.fillStyle=rim;c.fillRect(-100,-100,200,200);c.restore();
   glow(c,-54,-84,42,'#fff',.34)
  }
-
-
-
  if(el && el.clientWidth)orb(el);
 }
 window.addEventListener('resize',()=>{paintMoon($('#orb'));});
@@ -275,7 +261,7 @@ function renderEntry() {
           </button>
           <button class="mode-card" data-act="chooseMode" data-v="faith">
             <span class="mode-title">否 · 入世</span>
-            <span class="mode-desc">你的力量来自世人的信仰。他们念你、祭你、向你祈祷，你才有力量降下神迹。</span>
+            <span class="mode-desc">你的力量来自世人的信仰。他们念你、祭你、向你祈愿，你才有力量降下神迹。</span>
             <span class="mode-tag">施法消耗信仰值</span>
           </button>
         </div>
@@ -291,14 +277,12 @@ function renderEntry() {
           <label><input type="radio" name="origin" value="create" checked> 神爱世人<small>塑造河湾，命名初民</small></label>
           <label><input type="radio" name="origin" value="foreign"> 外神降临<small>四年后抵达，世间已有往事</small></label>
         </div>
-        <label class="land">东岸地貌　<select id="land"><option value="plain">草原</option><option value="forest">密林</option><option value="lake">湖泊</option></select></label>
-        <div class="origins setup"><label>世界大小 <select id="worldSize">${[80,160,320,640].map(n=>'<option value="'+n+'">'+n+' × '+n*.6+'</option>').join('')}</select></label>
-        <label class="land">初民命运 <select id="destiny"><option value="fixed">既定命运</option><option value="strangers">陌生初民</option><option value="random">随机人生</option><option value="custom">亲手编织</option></select></label></div>
+        <div class="origins setup"><label>世界大小 <select id="worldSize">${[80,160,320,640].map(n=>'<option value="'+n+'">'+n+' × '+n*.6+'</option>').join('')}</select></label><label>生存 <select id="hard"><option>乐土</option><option selected>人间</option><option>苦难</option><option>绝境</option></select></label></div><details class="custom"><summary>自定义世界</summary>
+<div class="setup">        <label class="land">初民命运 <select id="destiny"><option value="fixed">既定命运</option><option selected value="random">随机人生</option><option value="custom">亲手编织</option></select></label></div>
         <div class="setup lineage">
 <label>本族初民 <input id="count" type="number" value="4" min="0" max="24"></label>
 <label>其他氏族 <select id="groups"><option value="0">无</option><option value="1">1 族</option><option selected value="2">2 族</option><option value="3">3 族</option><option value="4">4 族</option></select></label>
 <label>血缘 <select id="kin"><option value="strict">近亲禁婚</option><option value="risk">遗传风险</option><option value="free">不限</option></select></label>
-<label>生存 <select id="hard"><option>乐土</option><option selected>人间</option><option>苦难</option><option>绝境</option></select></label>
 <label>文明 <select id="pace"><option>迅速</option><option>标准</option><option selected>漫长</option><option>永世</option></select></label>
 <small>每族四人，共居河湾。下方仅编写本族前四人。零人口需同时关闭其他氏族。</small></div>
 <div class="land" id="profiles" hidden></div>
@@ -306,10 +290,10 @@ function renderEntry() {
           ${DEFAULT_NAMES.map((n, i) => `
             <div class="name-card">
               <div class="name-idx">${['其一', '其二', '其三', '其四'][i]}</div>
-              <input class="name-input" data-i="${i}" value="${escAttr(n)}" maxlength="12" placeholder="由他们自己取名">
+              <input class="name-input" data-i="${i}" value="" maxlength="12" placeholder="由他们自己取名">
               <div class="name-hint">${esc(NAME_HINTS[i])}</div>
             </div>`).join('')}
-        </div>
+        </div></details>
         <div class="entry-actions">
           <button class="ghost-btn" data-act="entryBack">上一步</button>
           <button class="primary-btn" data-act="entryStart">落名，世界开始</button>
@@ -318,7 +302,6 @@ function renderEntry() {
       </div>`;
   }
 }
-
 document.addEventListener('input',event=>{
   if(event.target.id==='count'){
     const n=Number(event.target.value);
@@ -330,7 +313,7 @@ async function startWorld() {
   const names = inputs.map(i => i.value.trim());
   try {
     const origin=$('input[name=origin]:checked').value;
-    const res = await post('start', { mode: entryMode, names:origin==='foreign'?DEFAULT_NAMES:names, origin, count:+$('#count').value,groups:+$('#groups').value,kin:$('#kin').value,hard:$('#hard').selectedIndex,pace:$('#pace').selectedIndex,size:+$('#worldSize').value, fate:origin==='foreign'?'fixed':$('#destiny').value,profiles:readProfiles(),land:$('#land').value });
+    const res = await post('start', { mode: entryMode, names:origin==='foreign'?DEFAULT_NAMES:names, origin, count:+$('#count').value,groups:+$('#groups').value,kin:$('#kin').value,hard:$('#hard').selectedIndex,pace:$('#pace').selectedIndex,size:+$('#worldSize').value, fate:origin==='foreign'?'fixed':$('#destiny').value,profiles:readProfiles(),land:['plain','lake','forest'][Math.floor(Math.random()*3)] });
     pos = {};
     selectedId = null;
     twistPick = null;
@@ -347,7 +330,6 @@ async function startWorld() {
     applyState(res, { fresh: true });
   } catch (e) { /* toast 已提示 */ }
 }
-
 /* ------------------------------------------------------------------ HUD */
 function renderHud() {
   if (!S || !S.started) return;
@@ -363,13 +345,13 @@ function renderHud() {
       <div class="date">神历 <b>${S.year}</b> 年 · ${S.legacy?.season||''} 第 ${S.dayOfYear} 日</div>
     </div>
     <div class="hud-mid">
-      <div class="speeds">${sp}</div>
+      <div class="speeds">${sp}<button data-act="skip" title="暂离人间">»</button></div>
       ${resources()}
     </div>
     <div class="hud-right">
       ${faith}
       <button class="hud-btn" data-act="focusList">关注</button>
-      <button class="hud-btn ${S.prayers.length ? 'alert' : ''}" data-act="prayers">${S.silent?'祈祷 · 静默':'祈祷'}${S.prayers.length ? `<i>${S.prayers.length}</i>` : ''}</button>
+      <button class="hud-btn ${S.prayers.length ? 'alert' : ''}" data-act="prayers">${S.silent?'祈愿 · 静默':'祈愿'}${S.prayers.length ? `<i>${S.prayers.length}</i>` : ''}</button>
       <button class="hud-btn" data-act="archive">史书</button>
       <button class="hud-btn" data-act="moreWorld">万象</button>
     </div>`;
@@ -384,21 +366,19 @@ function renderHud() {
     $('#hud').innerHTML = html;
   }
 }
-
 function updateHint() {
   const el = $('#mapHint');
   if (!el || !S || !S.started) return;
   if(S.visit){el.textContent='WASD / 方向键移动 · 点击地面行走 · 点附近的人交谈 · '+(S.speed?('每 '+(120/S.speed)+' 秒过一天'):'时间已暂停，点倍率继续')+'';return;}
   if (twistPick) {
     const p = S.people.find(x => x.id === twistPick.source);
-    el.textContent = `选择要让${p ? p.name : 'TA'}爱上的人 · 点地图上的小人，或右侧关系列表 · Esc 取消`;
+    el.textContent = `为${p ? p.name : 'TA'}选择情感对象 · 点地图上的小人，或右侧关系列表 · Esc 取消`;
     el.style.color = '#f0b7c4';
   } else {
     el.textContent = ''+(S.speed?'滚轮缩放 · 拖动巡游 · 点击小人查看 · 右键施为':'已暂停 · 点倍率继续 · 右键施为')+'';
     el.style.color = '';
   }
 }
-
 /* ------------------------------------------------------------------ 通知条 */
 function clearNotices() {
   const stack = $('#noticeStack');
@@ -424,7 +404,7 @@ function handleNotices(fresh) {
   for (const n of ns) {
     if (n.id > seenNotice) {
       seenNotice = n.id;
-      if(n.kind==='prayer' && (S.silent || !S.prayers.some(p=>p.pid===n.pid && p.day===n.day)))continue;
+      if(n.kind==='prayer' && (S.silent || !citizen(n.pid)?.watched || !S.prayers.some(p=>p.pid===n.pid && p.day===n.day)))continue;
       pushNotice(n);
     }
   }
@@ -454,7 +434,6 @@ function pushNotice(n) {
     setTimeout(() => el.remove(), 450);
   }, 6800);
 }
-
 /* ------------------------------------------------------------------ 人物卡 */
 function updateCard() {
   const el = $('#card');
@@ -477,13 +456,12 @@ function updateCard() {
   if (cardCache.id === p.id && cardCache.html === html) return;
   const st = el.scrollTop;
   el.hidden = false;
-  const keep=cardCache.id===p.id&&el.querySelector('.ancestry')?.open;
+
   el.innerHTML = html;
-  if(keep&&el.querySelector('.ancestry'))el.querySelector('.ancestry').open=true;
+
   el.scrollTop = st;
   cardCache = { id: p.id, html };
 }
-
 function cardHtml(p) {
   const alive = p.alive;
   const job = p.job || '无业';
@@ -491,29 +469,24 @@ function cardHtml(p) {
   if(p.militia)tags.push('<span class="tag gold">'+esc(p.militia)+' · 击杀 '+p.defeats+'</span>');
   if(p.beastLore?.length)tags.push('<span class="tag teal">兽族传授 · '+esc(p.beastLore.join('、'))+'</span>');
   if(p.meatDays>30)tags.push('<span class="tag sick">营养不良 · '+p.meatDays+' 日无肉</span>');
-  if(p.mandate)tags.push('<span class="tag gold">代行 · '+esc(p.mandate)+'</span>');
+  if(p.mandate)tags.push('<span class="tag gold">'+esc(p.mandate)+'</span>');
   if(p.madUntil>S.day)tags.push('<span class="tag sick">疯乱 · 剩余 '+(p.madUntil-S.day)+' 日</span>');
-  if (p.watched) tags.push('<span class="tag gold">被注视</span>');
+
   if (p.partnerName) tags.push(`<span class="tag pink">伴侣 · ${esc(p.partnerName)}</span>`);
-  if (p.prayer) tags.push('<span class="tag gold">正在祈祷</span>');
+  if (p.prayer) tags.push('<span class="tag gold">正在祈愿</span>');
   if (p.sick) tags.push(`<span class="tag sick">染病 · 余 ${p.sickDays} 日</span>`);
   for (const a of p.abilities) {
     const src = (p.abilitySrc || {})[a] === '悟' ? '自悟' : '恩赐';
     tags.push(`<span class="tag ${src === '自悟' ? 'teal' : 'blue'}">${src} · ${esc(a)}</span>`);
   }
-  for (const t of p.twists) tags.push(`<span class="tag pink">心被扭曲 · 对${esc(t.targetName)} · ${esc(t.layer)}</span>`);
+  for (const t of p.twists) tags.push(`<span class="tag pink">心被扭曲 · 对${esc(t.targetName)} · ${esc(t.layer==='情感'?'爱慕':t.layer)}</span>`);
   const hungerLabel = p.hunger >= 60 ? `饥饿 (${p.hunger})` : p.hunger >= 25 ? '有些饿' : '饱足';
-
   let h = `<div class="card-top">
       <div><div class="card-sub">${alive ? '在世' : '已故'} · ${p.age} 岁 · ${esc(job)} · ${esc(p.traits.label)}</div><h2>${esc(p.name)}</h2></div>
       <button class="x" data-act="closeCard" aria-label="关闭">✕</button>
     </div>`;
   h += `<p class="bio">${esc(p.traits.desc)}。${alive ? `此刻${esc(p.activity)}。` : `第 ${p.diedDay} 日${esc(p.cause)}。`}</p>`;
   h+=soulCard(p);
-  if(p.heritage){
-    const a=p.heritage;
-    h+='<details class="ancestry"><summary>家谱与师承 · '+(a.clan?'氏族 '+a.clan:'本族')+' · 农艺 '+a.skill+'</summary><p>父母　'+esc(a.parents.join('、')||'未记载')+'<br>子女　'+esc(a.children.join('、')||'无')+'<br>师父　'+esc(a.master)+'　养亲　'+esc(a.guardian)+'<br>家产　工具 '+a.tools+' 件 · 土地 '+a.plots+' 块</p><p>'+Object.entries(a.gifts).sort((x,y)=>y[1]-x[1]).map(([k,v])=>esc(k)+' '+v).join('　')+'</p></details>'
-  }
   if (tags.length) h += `<div class="tags">${tags.join('')}</div>`;
   if (alive) {
     h += `<div class="stats">
@@ -525,9 +498,9 @@ function cardHtml(p) {
   }
   if (p.prayer) {
     h += `<div class="prayer-box">
-      <div class="pb-title"><span>TA 正在祈祷</span><span class="pb-kind">${esc(p.prayer.kindLabel || '心愿')}</span></div>
+      <div class="pb-title"><span>TA 正在祈愿</span><span class="pb-kind">${esc(p.prayer.kindLabel || '心愿')}</span></div>
       <p>「${esc(p.prayer.text)}」<span class="wishGoal">${esc(p.prayer.summary)}</span>${dismissBtn(p.prayer.id)}</p>
-      <div class="pb-note">第 ${p.prayer.day} 日跪下，这是TA第 ${p.prayerCount || 1} 次祈祷。赐福、托梦、丰收或甘霖，都会让相应的祈祷得到回应。</div>
+      <div class="pb-note">第 ${p.prayer.day} 日跪下，这是TA第 ${p.prayerCount || 1} 次祈愿。赐福、丰收或甘霖，都会让相应的祈愿得到回应。</div>
     </div>`;
   }
   if (alive && !p.watched && p.echo) h+='<div class="thought-box"><small>第 '+p.echo.day+' 日 · '+esc(p.echo.mood)+'</small><p>'+esc(p.echo.line)+'</p></div>';
@@ -542,21 +515,31 @@ function cardHtml(p) {
     h += `<div class="watch-hint">
       <span>你还没有注视${esc(p.name)}。</span>
       <button class="mini-btn gold" data-act="watch" data-id="${p.id}">关注 · 听TA心语</button>
-      <div class="hint-small">被关注的人由 AI 写心情与心语（未接入时用本地独白）；其他人只是在这片土地上自己活着。</div>
+      <div class="hint-small">右键人物可赐福或扭曲情感。</div>
     </div>`;
   }
   if (twistPick && twistPick.source === p.id) {
-    h += `<div class="pick-banner"><span>点地图上的小人，或点下方关系里的人：要让她/他爱上谁？</span><button class="mini-btn" data-act="cancelTwistPick">取消</button></div>`;
+    h += `<div class="pick-banner"><span>点地图上的小人，或点下方关系里的人：选择情感对象</span><button class="mini-btn" data-act="cancelTwistPick">取消</button></div>`;
   }
-
-  h+='<details '+(twistPick||expandedPerson===p.id?'open':'')+'><summary data-act="expandBio" data-id="'+p.id+'">关系与生平</summary>';
+  const tab=twistPick?'关系':bioTab.id===p.id?bioTab.name:'';
+  h+='<div class="bio-tabs">'+['关系','生平','能力','家族'].map(name=>
+    `<button data-act="bioTab" data-id="${p.id}" data-v="${name}" aria-pressed="${tab===name}">${name}</button>`).join('')+'</div>';
+  if(tab==='家族'){
+  if(p.heritage){
+    const a=p.heritage;
+    h+='<section><h4>家谱与师承 · '+(a.clan?'氏族 '+a.clan:'本族')+' · 农艺 '+a.skill+'</h4><p>父母　'+esc(a.parents.join('、')||'未记载')+'<br>子女　'+esc(a.children.join('、')||'无')+'<br>师父　'+esc(a.master)+'　养亲　'+esc(a.guardian)+'<br>家产　工具 '+a.tools+' 件 · 土地 '+a.plots+' 块</p><p>'+Object.entries(a.gifts).sort((x,y)=>y[1]-x[1]).map(([k,v])=>esc(k)+' '+v).join('　')+'</p></section>'
+  }
+  }
+  if(tab==='能力'){
+    h+='<div class="mem">'+esc(elements(p.id).join(' · ')||'尚无元素特性')+'</div>';
   if (p.abilities && p.abilities.length) {
-    h += `<h4>非凡之处</h4>` + p.abilities.map(a => {
+    h += `<h4>能力</h4>` + p.abilities.map(a => {
       const src = (p.abilitySrc || {})[a] === '悟' ? '自悟' : '恩赐';
       return `<div class="mem"><span>${src}</span><b>${esc(a)}</b> · ${esc(ABILITY_DESC[a] || '')}</div>`;
     }).join('');
   }
-
+  }
+  if(tab==='关系'){
   const rels = (p.rel || []).filter(r => r.pid !== p.id);
   h += `<h4>关系</h4>`;
   const picking = twistPick && twistPick.source === p.id;
@@ -570,33 +553,27 @@ function cardHtml(p) {
       <span class="rel-tag ${picking ? 'pick-tag' : ''}">${picking ? '选TA' : label}</span>
     </button>`;
   }).join('');
-
-  if(p.cuts)h+='<div class="mem">已伐木 '+p.cuts+' 棵 · 累计四棵可成为伐木工</div>';
   if (p.twists.length) {
     h += `<h4>生效中的扭曲　<button class="link-btn" data-act="release" data-id="${p.id}">归还本心</button></h4>` + p.twists.map(t =>
-      `<div class="mem"><span>第${t.day}日</span>对${esc(t.targetName)}的爱 · ${esc(t.layer)}层 · ${t.aware ? '本人知道' : '本人不知'}</div>`).join('');
+      `<div class="mem"><span>第${t.day}日</span>对${esc(t.targetName)} · ${esc(t.layer==='情感'?'爱慕':t.layer)} · ${t.aware ? '本人知道' : '本人不知'}</div>`).join('');
   }
-
+  }
+  if(tab==='生平'){
   h += `<h4>记忆　<button class="link-btn" data-act="journal" data-id="${p.id}">翻阅生平 ↗</button></h4>`;
   const mem = [...(p.memory || [])].reverse().slice(0, 6);
   h += mem.length
     ? mem.map(m => `<div class="mem"><span>第${m.day}日</span>${esc(m.text)}</div>`).join('')
     : `<div class="mem">还没有留下什么记忆。</div>`;
-
-  h+='</details>';
-  if (alive) {
+  }
+  if (alive && p.watched) {
     h += `<div class="card-actions">
       <button class="act-btn ${p.watched ? '' : 'gold'}" data-act="watch" data-id="${p.id}">${p.watched ? '取消注视' : '关注 TA'}</button>
-      <button class="act-btn rose" data-act="actTwist" data-id="${p.id}">扭曲情感</button>
-      <button class="act-btn" data-act="actBless" data-id="${p.id}">赐福</button>
-
     </div>`;
-  } else {
-    h += `<div class="card-actions"><button class="act-btn gold wide" data-act="actResurrect" data-id="${p.id}">召回亡者 · 让TA回到人间</button></div>`;
+  } else if(!alive) {
+    h += `<div class="card-actions"><button class="act-btn gold wide" data-act="actResurrect" data-id="${p.id}">复活</button></div>`;
   }
   return h;
 }
-
 function selectPerson(id) {
   const p = S && S.people.find(x => x.id === id);
   if (!p) return;
@@ -611,9 +588,8 @@ function selectPerson(id) {
   hideCtx();
   updateCard();
   updateHint();
-  if (p.alive && p.prayer) pauseWorld('时间已暂停，可以慢慢读这份祈祷。');
+  if (p.alive && p.prayer) pauseWorld('时间已暂停，可以慢慢读这份祈愿。');
 }
-
 /* ------------------------------------------------------------------ 弹窗基础 */
 function openModal(html, opts = {}) {
   modalKind = opts.kind || '';
@@ -632,7 +608,6 @@ function closeModalSafe() {
 function closeSubModal() {
   pendingTwist = null;
   pendingAbility = null;
-  pendingDream = null;
   pendingShape = null;
   pendingDisaster = null;
   twistPick = null;
@@ -640,7 +615,6 @@ function closeSubModal() {
   updateCard();
   updateHint();
 }
-
 /* ------------------------------------------------------------------ 神谕流转 */
 function handleFlow(r) {
   if (!r) return;
@@ -659,7 +633,6 @@ function handleFlow(r) {
     showPreview(r);
   }
 }
-
 function showQuestion(res) {
   const q = res.question;
   pendingFlow.field = q.field;
@@ -680,7 +653,7 @@ function showQuestion(res) {
     ? `<div class="notes">${res.notes.map(n => `<span>${esc(n)}</span>`).join('')}</div>` : '';
   openModal(`
     <div class="modal-head">
-      <div><div class="modal-kicker">推敲神谕 · ${esc(res.source || '本地')}</div><h3>${esc(q.title)}</h3></div>
+      <div><div class="modal-kicker">确认目标 · ${esc(res.source || '本地')}</div><h3>${esc(q.title)}</h3></div>
       <button class="x" data-act="flowCancel" aria-label="取消">✕</button>
     </div>
     <p class="q-reason">${esc(q.reason || '')}</p>
@@ -699,7 +672,6 @@ function showQuestion(res) {
     }, 0);
   }
 }
-
 async function submitAnswer(value) {
   if (!pendingFlow) return;
   try {
@@ -714,7 +686,6 @@ function submitTextAnswer() {
   if (!v) { toast('写下一句话吧。'); return; }
   submitAnswer(v);
 }
-
 function showPreview(res) {
   const p = res.preview;
   const notes = (res.notes || []).length
@@ -724,7 +695,7 @@ function showPreview(res) {
     : `消耗信仰 <b>${p.cost}</b>　现有 ${Number(p.faith).toFixed(1)}`;
   openModal(`
     <div class="modal-head">
-      <div><div class="modal-kicker">落言之前 · ${esc(res.source || '')}</div><h3>${esc(p.title)}</h3></div>
+      <div><div class="modal-kicker">影响全村</div><h3>${esc(p.title)}</h3></div>
       <button class="x" data-act="flowCancel" aria-label="取消">✕</button>
     </div>
     <div class="preview-box">
@@ -736,23 +707,20 @@ function showPreview(res) {
     <div class="pv-cost ${p.can_confirm ? '' : 'bad'}">${cost}${p.reason ? `<div class="pv-reason">${esc(p.reason)}</div>` : ''}</div>
     <div class="modal-foot">
       <button class="ghost-btn" data-act="flowCancel">再想想</button>
-      <button class="primary-btn" data-act="confirmDecree" ${p.can_confirm ? '' : 'disabled'}>确认落言</button>
+      <button class="primary-btn" data-act="confirmDecree" ${p.can_confirm ? '' : 'disabled'}>确认施展</button>
     </div>
   `, { kind: 'preview' });
 }
-
 function showReply(text, source) {
   openModal(`
     <div class="modal-head">
-      <div><div class="modal-kicker">神谕未落 · ${esc(source || '本地')}</div><h3>这句话还没有对应的权柄</h3></div>
+      <div><div class="modal-kicker">无法施展 · ${esc(source || '本地')}</div><h3>当前无法施展</h3></div>
       <button class="x" data-act="closeModal" aria-label="关闭">✕</button>
     </div>
     <p class="reply-text">${esc(text)}</p>
-    <p class="reply-hint">试试：让b爱上c · 复活a · 在河边建一座祭坛 · 赐d长寿 · 托梦给a：明日去渡口 · 让营地丰收 · 降雨</p>
     <div class="modal-foot"><button class="primary-btn" data-act="closeModal">知道了</button></div>
   `, { kind: 'reply' });
 }
-
 function flowCancel() {
   if (pendingFlow && pendingFlow.token) {
     post('cancel', { token: pendingFlow.token }).catch(() => {});
@@ -763,42 +731,22 @@ function flowCancel() {
   twistPick = null;
   pendingTwist = null;
   pendingAbility = null;
-  pendingDream = null;
   pendingShape = null;
   pendingDisaster = null;
   closeModal();
   if (S && S.started) { updateCard(); updateHint(); }
 }
-
 async function startIntent(intent) {
-  hideCtx();
   try {
+  hideCtx();
     const r = await post('intent', { intent });
-    handleFlow(r);
+    if(r.status==='preview' && !r.preview.can_confirm){await post('cancel',{token:r.token});return toast(r.preview.reason||'当前无法施展')}
+    if(r.status==='preview' && intent.action!=='disaster'){
+      currentToken=r.token;
+      await confirmDecree();
+    }else handleFlow(r);
   } catch (e) { /* toast 已提示 */ }
 }
-
-async function sendDecree() {
-  const inp = $('#decreeInput');
-  const text = inp.value.trim();
-  if (!text || !S || !S.started) return;
-  pauseWorld();
-  const btn = $('#decreeBtn');
-  btn.disabled = true;
-  btn.textContent = (S.ai && S.ai.enabled) ? '聆听…' : '推敲…';
-  hideCtx();
-  try {
-    const r = await post('decree', { text });
-    inp.value = '';
-    handleFlow(r);
-  } catch (e) { /* toast 已提示 */ }
-  finally {
-    btn.disabled = false;
-    btn.textContent = '落言';
-    inp.focus();
-  }
-}
-
 async function confirmDecree() {
   if (!currentToken) return;
   const btn = document.querySelector('[data-act="confirmDecree"]');
@@ -811,12 +759,11 @@ async function confirmDecree() {
     twistPick = null;
     closeModal();
     applyState(res);
-    toast(res.land?.undo?'神谕已落 · 当日可在「神迹」中撤回':'神谕已落。');
+    toast(res.land?.undo?'已施展 · 当日可在史书的「神迹」中撤回':'已施展。');
   } catch (e) {
     poll();
   }
 }
-
 /* ------------------------------------------------------------------ 人物卡触发的权柄 */
 function openLayerModal() {
   if (!pendingTwist) return;
@@ -825,18 +772,12 @@ function openLayerModal() {
   if (!a || !b) return;
   openModal(`
     <div class="modal-head">
-      <div><div class="modal-kicker">扭曲情感 · 选择层次</div><h3>让${esc(a.name)}爱上${esc(b.name)}</h3></div>
-      <button class="x" data-act="closeSubModal" aria-label="关闭">✕</button>
-    </div>
-    <p class="q-reason">同一份心动，有六种写法。每次只落下一层——之后TA会怎么面对这份心动，由TA自己决定。</p>
-    <div class="q-options">${LAYERS.map(l =>
-      `<button class="q-opt" data-act="chooseLayer" data-v="${l}">
-        <span class="q-opt-label">扭曲${l}</span>
-        <span class="q-opt-hint">${esc(LAYER_DESC[l])}</span>
-      </button>`).join('')}</div>
-  `, { kind: 'layer' });
+      <h3>${esc(a.name)} 对 ${esc(b.name)}</h3>
+      <button class="x" data-act="closeSubModal">×</button></div>
+      <div class="feelings">${['情感','憎恨','恐惧'].map(v=>
+        `<button class="act-btn" data-act="chooseLayer" data-v="${v}">${v==='情感'?'爱慕':v}</button>`).join('')}</div>
+  `, { kind:'layer' });
 }
-
 function openBlessModal() {
   if (!pendingAbility) return;
   const p = S.people.find(x => x.id === pendingAbility.person);
@@ -846,51 +787,14 @@ function openBlessModal() {
       <div><div class="modal-kicker">赐福 · 选择才能</div><h3>赐予${esc(p.name)}哪一种恩赐？</h3></div>
       <button class="x" data-act="closeSubModal" aria-label="关闭">✕</button>
     </div>
-    <p class="q-reason">恩赐会一直留在TA身上${p.prayer ? '，也会回应TA此刻跪着的祈祷' : ''}。</p>
-    <div class="q-options">${ABILITIES.map(k =>
+    <p class="q-reason">恩赐会一直留在TA身上${p.prayer ? '，也会回应TA此刻跪着的祈愿' : ''}。</p>
+    <div class="q-options">${[...ABILITIES,p.mandate?'收回神使':'神使'].map(k =>
       `<button class="q-opt" data-act="chooseAbility" data-v="${k}">
         <span class="q-opt-label">${k}</span>
-        <span class="q-opt-hint">${esc(ABILITY_DESC[k])}</span>
+        <span class="q-opt-hint">${esc(ABILITY_DESC[k]||'自主救病、赈粮与安抚')}</span>
       </button>`).join('')}</div>
   `, { kind: 'ability' });
 }
-
-function openDreamModal() {
-  if (!pendingDream) return;
-  const p = S.people.find(x => x.id === pendingDream.person);
-  if (!p) return;
-  openModal(`
-    <div class="modal-head">
-      <div><div class="modal-kicker">托梦 · 一句话</div><h3>托梦给${esc(p.name)}</h3></div>
-      <button class="x" data-act="closeSubModal" aria-label="关闭">✕</button>
-    </div>
-    <p class="q-reason">梦里只会出现零碎的意象和一句残词。TA 会把它当成梦，怎么理解由TA自己决定。</p>
-    <div class="q-text">
-      <input id="dreamMsg" class="text-input" maxlength="80" placeholder="例如：明日去渡口看一看。">
-      <button class="primary-btn" data-act="dreamSubmit">落梦</button>
-    </div>
-  `, { kind: 'dream' });
-  setTimeout(() => {
-    const inp = $('#dreamMsg');
-    if (!inp) return;
-    inp.focus();
-    inp.addEventListener('keydown', ev => {
-      if (ev.key === 'Enter') { ev.preventDefault(); dreamSubmit(); }
-    });
-  }, 0);
-}
-
-function dreamSubmit() {
-  const inp = $('#dreamMsg');
-  if (!inp || !pendingDream) return;
-  const msg = inp.value.trim();
-  if (!msg) { toast('梦里总要说点什么。'); return; }
-  const person = pendingDream.person;
-  pendingDream = null;
-  closeModal();
-  startIntent({ action: 'dream', person, message: msg });
-}
-
 async function requestMonologue(id) {
   toast((S.ai && S.ai.enabled) ? 'TA 正在开口……' : '正在聆听……');
   try {
@@ -899,17 +803,15 @@ async function requestMonologue(id) {
     if (S.ai && S.ai.enabled) toast('AI 写下了新的心语');
   } catch (e) { /* toast 已提示 */ }
 }
-
 /* ------------------------------------------------------------------ 列表弹窗 */
 function showReplyListCheck() { /* placeholder */ }
-
 function showRoster() {
   if (!S || !S.started) return;
   const sorted = [...S.people].sort((a, b) => (b.alive - a.alive) || (b.age - a.age));
   const rows = sorted.map(p => {
     const tags = [];
     if (p.watched) tags.push('<span>被注视</span>');
-    if (p.prayer) tags.push('<span>祈祷中</span>');
+    if (p.prayer) tags.push('<span>祈愿中</span>');
     if (p.sick) tags.push('<span class="sick">染病</span>');
     if (p.partnerName) tags.push(`<span class="rose">伴侣·${esc(p.partnerName)}</span>`);
     for (const a of p.abilities) tags.push(`<span>${((p.abilitySrc || {})[a] === '悟' ? '自悟·' : '') + esc(a)}</span>`);
@@ -930,10 +832,9 @@ function showRoster() {
   `, { wide: true, kind: 'roster' });
 }
 function escape(s) { return esc(s); }
-
 function showPrayers() {
   if (!S || !S.started) return;
-  pauseWorld('已暂停时间，可以慢慢看这些祈祷。');
+  pauseWorld('已暂停时间，可以慢慢看这些祈愿。');
     const rows=S.letters.slice().reverse().sort((a,b)=>(b.priority??150)-(a.priority??150)).map(e=>{
       const p=citizen(e.pid),ask=e.kind==='问';
       let body='<article class="missive"><small>第 '+e.day+' 日 · '+esc(e.kind)+' · '+esc(p?.name||'佚名')+'</small><p>'+esc(e.text)+'</p>';
@@ -948,24 +849,23 @@ function showPrayers() {
   const body = list.length ? list.map((pr, idx) => `
     <div class="wishRow"><button class="prayer-list-item ${pr.watched ? 'watched' : ''}" data-act="openPersonFromModal" data-id="${pr.pid}">
       <span class="pli-head">
-        <span>${idx + 1}. ${pr.watched ? '★ ' : ''}${esc(pr.name)}的祈祷 <em class="pli-kind">${esc(pr.kindLabel || '心愿')}</em></span>
+        <span>${idx + 1}. ${pr.watched ? '★ ' : ''}${esc(pr.name)}的祈愿 <em class="pli-kind">${esc(pr.kindLabel || '心愿')}</em></span>
         <small>第 ${pr.day} 日 · ${pr.resonance?'灵性 '+pr.resonance+' · ':''}第 ${pr.count} 次 · 还会停留 ${pr.expiresIn} 日 · 点击查看TA</small>
       </span>
       <span class="pli-text">「${esc(pr.text)}」<strong class="wishGoal">${esc(pr.summary)}</strong></span>
     </button>${dismissBtn(pr.id)}</div>`).join('')
-    : '<p class="empty-note">此刻没有人在祈祷。饥饿、病痛、心碎、暗恋与牵挂家人的人，都可能跪下来。</p>';
+    : '<p class="empty-note">此刻没有人在祈愿。饥饿、病痛、心碎、暗恋与牵挂家人的人，都可能跪下来。</p>';
   openModal(`
     <div class="modal-head">
-      <div><div class="modal-kicker">众生愿</div><h3>此刻的祈祷</h3></div>
+      <div><div class="modal-kicker">众生愿</div><h3>此刻的祈愿</h3></div>
       <button class="x" data-act="closeModal" aria-label="关闭">✕</button>
     </div>
-    <button class="act-btn gold" data-act="silent">${S.silent?'恢复聆听祈祷':'一键不回应所有祈祷'}</button>
-    <p class="q-reason">${S.silent?'沉默中。新祈祷不再提醒。':'开启后，当前和未来的祈祷均视为未回应，信仰与记忆照常变化。'}</p>
-    <p class="q-reason">时间已暂停。被注视者的祈祷排在最前；其余按痛苦程度与许愿频率排列。祈祷会停留约 ${list.length ? Math.max(...list.map(x => x.expiresIn)) + 1 : 14} 日；赐福、托梦、丰收或甘霖，都会让相应的祈祷得到回应。</p>
+    <button class="act-btn gold" data-act="silent">${S.silent?'恢复聆听祈愿':'一键不回应所有祈愿'}</button>
+    <p class="q-reason">${S.silent?'沉默中。新祈愿不再提醒。':'开启后，当前和未来的祈愿均视为未回应，信仰与记忆照常变化。'}</p>
+    <p class="q-reason">时间已暂停。被注视者的祈愿排在最前；其余按痛苦程度与许愿频率排列。祈愿会停留约 ${list.length ? Math.max(...list.map(x => x.expiresIn)) + 1 : 14} 日；赐福、丰收或甘霖，都会让相应的祈愿得到回应。</p>
     ${body}${rows.join("")}
   `, { wide: true, kind: 'prayers' });
 }
-
 function showCiv() {
   if (!S || !S.started) return;
   const steam = S.steam || { insight: 0, rate: 0, inventions: [], next: null };
@@ -999,7 +899,6 @@ function showCiv() {
       <div><div class="modal-kicker">世道</div><h3>营地的文明与非凡</h3></div>
       <button class="x" data-act="closeModal" aria-label="关闭">✕</button>
     </div>
-    <button class="act-btn" data-act="archive">河湾纪事 · 对照史料与神迹</button><h4 class="civ-h">文明传承</h4>
     <p class="q-reason">${S.legacy?.pace?['采集','狩猎','木作','农耕','草药','文字','蒸汽研究'][[5,12,30,60,100,200].filter(n=>S.legacy.progress>=S.legacy.pace*n).length]:''} · 每年春天，族人凭观察与创造积累经验。少年七岁拜师，十六岁出师。田契和收成见账簿。</p><h4 class="civ-h">蒸汽造物</h4>
     <p class="q-reason">进入蒸汽研究阶段后，木匠、工匠、抄书人、史学家、神学家，以及拥有「金石手」「巧手」「先知」的人贡献最多。第一台机器大约需要 25 点灵感。</p>
     ${prog}
@@ -1012,11 +911,9 @@ function showCiv() {
     <div class="civ-row"><span class="civ-key">自悟</span><span>${awakened.length ? awakened.map(esc).join('、') : '尚无'}</span></div>
   `, { wide: true, kind: 'civ' });
 }
-
 function costText(kind, sub) {
   return S.mode === 'free' ? '∞ 无代价' : '信 ' + (kind === 'disaster' ? COST_DISASTER[sub] : COST_SHAPE[sub]);
 }
-
 function openShapeModal(tile) {
   if (!tile) return;
   pendingShape = tile;
@@ -1033,7 +930,6 @@ function openShapeModal(tile) {
       </button>`).join('')}</div>
   `, { kind: 'shape' });
 }
-
 function openDisasterModal() {
   pendingDisaster = true;
   openModal(`
@@ -1049,17 +945,16 @@ function openDisasterModal() {
       </button>`).join('')}</div>
   `, { kind: 'disaster' });
 }
-
 /* ------------------------------------------------------------------ 设置 */
 function showSettings() {
   const a = (S && S.ai) || { baseUrl: 'https://api.deepseek.com', model: 'deepseek-flash', hasKey: false, enabled: false, calls: 0, lastError: '' };
   openModal(`
     <div class="modal-head">
-      <div><div class="modal-kicker">设置</div><h3>AI 与这个世界</h3></div>
+      <div><div class="modal-kicker">设置</div><h3>AI 与这个世界</h3><button class="hud-btn" data-act="bubbleSwitch">切换村民对白</button><button class="hud-btn" data-act="quietMode">静观世界 · Tab 返回</button></div>
       <button class="x" data-act="closeModal" aria-label="关闭">✕</button>
     </div>
     <div class="set-block">
-      <p class="set-note">启用后，神谕、对话和相关人物记忆会发往所填接口。注视人物时，AI 也可参与心语与感情选择。</p>
+      <p class="set-note">启用后，对话和相关人物记忆会发往所填接口。注视人物时，AI 也可参与心语与感情选择。</p>
       <label>接口地址
         <input id="aiBase" class="text-input" value="${escAttr(a.baseUrl || 'https://api.deepseek.com')}" placeholder="https://api.deepseek.com">
       </label>
@@ -1086,7 +981,6 @@ function showSettings() {
     </div>` : ''}
   `, { kind: 'settings' });
 }
-
 async function saveConfig(test=false) {
   const base_url = $('#aiBase').value.trim();
   const model = $('#aiModel').value.trim();
@@ -1112,7 +1006,6 @@ async function saveConfig(test=false) {
     toast(r.ai.enabled ? '已保存配置，尚未测试连接' : '已保存（AI 未启用）');
   } catch (e) { /* toast 已提示 */ }
 }
-
 async function aiClear() {
   const base_url = $('#aiBase').value.trim() || 'https://api.deepseek.com';
   const model = $('#aiModel').value.trim() || 'deepseek-flash';
@@ -1125,7 +1018,6 @@ async function aiClear() {
     toast('密钥已清除');
   } catch (e) { /* toast 已提示 */ }
 }
-
 function askReset() {
   openModal(`
     <div class="modal-head">
@@ -1139,7 +1031,6 @@ function askReset() {
     </div>
   `, { kind: 'resetConfirm' });
 }
-
 async function doReset() {
   try {
     const res = await post('reset', {});
@@ -1162,7 +1053,6 @@ async function doReset() {
     toast('世界重新归于寂静');
   } catch (e) { /* toast 已提示 */ }
 }
-
 /* ------------------------------------------------------------------ 点击事件总控 */
 const ACTIONS = {
   chooseMode(el) { entryMode = el.dataset.v; entryStep = 2; renderEntry(); },
@@ -1171,7 +1061,7 @@ const ACTIONS = {
   speed(el) {
     post('speed', { value: Number(el.dataset.v) }).then(applyState).catch(() => {});
   },
-  prayers() { pauseWorld('已暂停时间，可以慢慢看这些祈祷。'); showPrayers(); },
+  prayers() { pauseWorld('已暂停时间，可以慢慢看这些祈愿。'); showPrayers(); },
   roster() { pauseWorld(); showRoster(); },
   civ() { pauseWorld();showCiv(); },
   settings() { showSettings(); },
@@ -1191,14 +1081,14 @@ const ACTIONS = {
     const p = S.people.find(x => x.id === el.dataset.id);
     if (!p) return;
     if (p.isChild) { toast('TA还是个孩子，这份权柄落不下去。'); return; }
+    selectPerson(p.id);
     twistPick = { source: p.id };
     pendingTwist = null;
     updateCard();
     updateHint();
-    toast('选择要让他/她爱上谁：点地图上的小人，或右侧关系里的人');
+    toast('选择情感对象：点地图上的小人，或右侧关系里的人');
   },
   actBless(el) { pendingAbility = { person: el.dataset.id }; openBlessModal(); },
-  actDream(el) { pendingDream = { person: el.dataset.id }; openDreamModal(); },
   actResurrect(el) { startIntent({ action: 'resurrect', person: el.dataset.id }); },
   chooseLayer(el) {
     if (!pendingTwist) return;
@@ -1215,9 +1105,9 @@ const ACTIONS = {
     const person = pendingAbility.person;
     pendingAbility = null;
     closeModal();
+    if(['神使','收回神使'].includes(el.dataset.v))return story('empower',{id:person,right:el.dataset.v==='神使'?'神使':''});
     startIntent({ action: 'bless', person, ability: el.dataset.v });
   },
-  dreamSubmit() { dreamSubmit(); },
   watch(el) {
     if(!S.people.find(p=>p.id===el.dataset.id).watched)return chooseWatch(el.dataset.id);
     post('watch', { id: el.dataset.id }).then(res => {
@@ -1263,7 +1153,6 @@ const ACTIONS = {
   },
   closeCtx() { hideCtx(); },
 };
-
 function pickTarget(id) {
   if (!twistPick || !S) return;
   const source = twistPick.source;
@@ -1273,7 +1162,6 @@ function pickTarget(id) {
   pendingTwist = { person: source, target: id };
   openLayerModal();
 }
-
 document.addEventListener('click', e => {
   if (e.target.classList && e.target.classList.contains('overlay')) {
     closeModalSafe();
@@ -1289,12 +1177,12 @@ document.addEventListener('click', e => {
     return;
   }
   const fn = ACTIONS[el.dataset.act];
+  if(el.closest('#ctxmenu'))hideCtx();
   if (fn) {
     e.preventDefault();
     fn(el);
   }
 });
-
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape') {
     if (!$('#ctxmenu').hidden) { hideCtx(); return; }
@@ -1303,19 +1191,16 @@ document.addEventListener('keydown', e => {
     if (selectedId) { selectedId = null; updateCard(); updateHint(); return; }
   }
 });
-
 /* ------------------------------------------------------------------ 画布：像素世界 */
 const cv = $('#map');
 const ctx = cv.getContext('2d');
 ctx.imageSmoothingEnabled = false;
-
 function startCanvas() {
   if (rafStarted) return;
   rafStarted = true;
   lastFrameT = performance.now();
   requestAnimationFrame(frame);
 }
-
 function frame(now) {
   if(gameExited)return;
   requestAnimationFrame(frame);
@@ -1330,13 +1215,11 @@ function frame(now) {
   }
   drawWorld(now);
 }
-
 function hash2(x, y) {
   let n = (Math.imul(x, 374761393) + Math.imul(y, 668265263)) ^ (x << 5);
   n = Math.imul(n ^ (n >>> 13), 1274126177) >>> 0;
   return (n % 1000) / 1000;
 }
-
 function baseGrass(g, ox, oy, h) {
   g.fillStyle = h < 0.33 ? C.grass : (h < 0.66 ? C.grass2 : C.grass);
   g.fillRect(ox, oy, T, T);
@@ -1445,7 +1328,6 @@ function drawTile(g, x, y, type, now) {
     g.fillStyle = '#2c3644'; g.fillRect(ox + 12, oy + 22, 8, 10);
   }
 }
-
 function drawGlow(g, now) {
   // 营火与祭坛的暖光
   const gx = CAMP[0] * T + 16, gy = CAMP[1] * T + 16;
@@ -1462,7 +1344,6 @@ function drawGlow(g, now) {
     g.fillStyle = gr2; g.fillRect(ax - 42, ay - 42, 84, 84);
   }
 }
-
 function drawInventions(g, now) {
   const inv = (S.steam && S.steam.inventions) || [];
   for (const it of inv) {
@@ -1499,7 +1380,6 @@ function drawInventions(g, now) {
     }
   }
 }
-
 function drawWeather(g, now) {
   const w = S.weather || {};
   if (S.day < (w.drought_until || 0)) {
@@ -1544,14 +1424,12 @@ function drawWeather(g, now) {
     }
   }
 }
-
 function personPos(id) {
   const p = S.people.find(x => x.id === id);
   if (!p) return null;
   const q = pos[id] || { x: p.x, y: p.y };
   return { x: q.x * T + T / 2, y: q.y * T + T / 2 };
 }
-
 function drawHeart(g, x, y, r, color, scale = 1) {
   g.save(); g.translate(x, y); g.scale(scale, scale);
   g.fillStyle = color; g.beginPath();
@@ -1569,7 +1447,6 @@ function drawStar(g, x, y, r, color) {
   }
   g.closePath(); g.fill(); g.restore();
 }
-
 const battleStart=new Map();
 function drawBattle(g,now){
   const active=(S.fx||[]).filter(f=>['箭','矛','挡护','击杀','扑击'].includes(f.kind)&&f.tile);
@@ -1646,7 +1523,6 @@ function drawFx(g, now) {
     }
   }
 }
-
 function drawPreview(g, now) {
   const hl = currentPreview && currentPreview.highlight;
   if (!hl) return;
@@ -1684,7 +1560,6 @@ function drawPreview(g, now) {
     g.restore();
   }
 }
-
 function aliveBelow(p){
   return S.people.some(q=>q.alive&&q.id!==p.id&&Math.abs(q.x-p.x)<.82&&q.y>p.y&&q.y-p.y<1.9);
 }
@@ -1699,7 +1574,6 @@ function drawPerson(g, p, now) {
   const isSel = selectedId === p.id || S.visit?.id===p.id;
   const isHover = hoverId === p.id;
   const isPick = twistPick && twistPick.source !== p.id;
-
   g.save();
   g.translate(cx, feetY);
   g.scale(sc, sc);
@@ -1742,7 +1616,6 @@ function drawPerson(g, p, now) {
   }
   if (p.abilities && p.abilities.length) { g.fillStyle = C.gold; g.fillRect(-2, -44, 4, 4); }
   g.restore();
-
   const topY = feetY - (child ? 27 : 40);
   if (p.prayer) {
     const pulse = 1 + 0.08 * Math.sin(now / 220);
@@ -1765,9 +1638,9 @@ function drawPerson(g, p, now) {
     const aware = p.twists[p.twists.length - 1].layer === '情感';
     drawHeart(g, cx, topY - 8, 7, aware ? '#f19bb0' : '#d67f95', 1 + 0.05 * Math.sin(now / 300));
   }
-
   if(S.visit && !isHover && aliveBelow(p))return;
   g.font = '13px "Microsoft YaHei UI","Microsoft YaHei",sans-serif';
+  if(!p.watched && p.id!==selectedId && p.id!==hoverId)return;
   g.textAlign = 'center'; g.textBaseline = 'top';
   const nameW = g.measureText(p.name).width;
   if (p.watched) drawStar(g, cx - nameW / 2 - 10, feetY + 15, 4.5, C.gold);
@@ -1776,7 +1649,6 @@ function drawPerson(g, p, now) {
   g.fillStyle = p.watched ? '#f3d9a4' : (isSel ? '#ffffff' : '#e8e3d6');
   g.fillText(p.name, cx, feetY + 8);
 }
-
 function drawRain(g, now) {
   g.save();
   g.strokeStyle = 'rgba(160,195,235,.32)'; g.lineWidth = 1.6;
@@ -1788,7 +1660,6 @@ function drawRain(g, now) {
   }
   g.restore();
 }
-
 function drawWorld(now) {
   const g = ctx;
   g.fillStyle = '#0b131c';
@@ -1839,7 +1710,6 @@ function finishLight(g,now){
   vg.addColorStop(1, 'rgba(0,0,0,.34)');
   g.fillStyle = vg; g.fillRect(0, 0, CW, CH);
 }
-
 /* ------------------------------------------------------------------ 画布交互 */
 function canvasPoint(e) {
   const r = cv.getBoundingClientRect();
@@ -1863,7 +1733,6 @@ function personAt(lx, ly) {
   }
   return best;
 }
-
 function onCanvasClick(e) {
   if (!S || !S.started) return;
   hideCtx();
@@ -1902,7 +1771,6 @@ function onCanvasClick(e) {
   }
   hideCtx();
 }
-
 function showCtx(e, tx, ty) {
   const wrap = $('#mapwrap');
   const rect = wrap.getBoundingClientRect();
@@ -1918,16 +1786,40 @@ function showCtx(e, tx, ty) {
     return '信 ' + COSTS[a];
   };
   const menu = $('#ctxmenu');
-  menu.innerHTML = `
-    <div class="edictRow"><button data-act="letters">神谕</button><button data-act="land">神迹</button></div>
-    ${S.wild.stumps.some(([x,y])=>x===tx&&y===ty)?'<button class="ctx-btn" data-act="replant">请村民在树桩旁补种</button>':''}
-    <button class="ctx-btn" data-act="ore">赐下矿脉<small>${S.mode==='free'?'免费':'信 10'}</small></button>
-    <button class="ctx-btn" data-act="ctxTown">在此营建…</button><button class="ctx-btn" data-act="ctxAltar">在此建立祭坛<small>${cost('build_altar')}</small></button>
-    <button class="ctx-btn" data-act="ctxTerraform">改天换地于此…<small>${cost('terraform')}</small></button>
-    <button class="ctx-btn" data-act="ctxDisaster">降下天灾…<small>${cost('disaster')}</small></button>
-    <button class="ctx-btn" data-act="ctxRain">降下甘霖<small>${cost('rain')}</small></button>
-    <button class="ctx-btn" data-act="ctxHarvest">让土地丰收<small>${cost('harvest')}</small></button>
-    <button class="ctx-btn muted" data-act="closeCtx">离开</button>`;
+  const point=canvasPoint(e);
+  const person=personAt(point.x,point.y) || S.people.find(p=>!p.alive&&p.grave?.[0]===tx&&p.grave[1]===ty);
+  const animal=S.wild.animals.find(a=>Math.round(a.x)===tx&&Math.round(a.y)===ty);
+  const button=(act,label,id='',extra='')=>`<button class="ctx-btn" data-act="${act}" data-id="${escAttr(id)}" ${extra}>${label}</button>`;
+  const group=(name,items)=>`<details><summary class="ctx-btn">${name} <small>›</small></summary>${items}</details>`;
+  const price=n=>S.mode==='free'?'':`<small>信 ${n}</small>`;
+  if(person){
+    const p=person;
+    menu.innerHTML=button('selectPerson',esc(p.name)+' · 查看',p.id)+(p.alive?
+      button('watch',p.watched?'取消关注':'关注',p.id)+button('actBless','赐福',p.id)+
+      (p.isChild?'':button('actTwist','扭曲情感',p.id))+
+      (p.twists.length?button('release','归还本心',p.id):''):
+      button('actResurrect','复活'+price(30),p.id));
+  }else if(animal){
+    menu.innerHTML=button('animalInfo',esc(animal.kind)+' · 查看',animal.id)+button('packs','山海兽谱');
+  }else{
+    menu.innerHTML=group('地貌',SHAPES.map(k=>button('shapeHere',k+price(COST_SHAPE[k]),k)).join(''))+
+      group('自然',button('ctxRain','甘霖 · 全村'+price(10))+button('ctxHarvest','丰收 · 全村'+price(12))+button('ore','矿脉'+price(10)))+
+      group('建造',button('ctxAltar','祭坛'+price(COSTS.build_altar))+Object.entries(S.town.cost).map(([k,c])=>button('createHere',k+price(c[3]),k)).join(''))+
+      group('灾难 · 全村',DISASTERS.map(k=>button('disasterHere',k+price(COST_DISASTER[k]),k)).join(''));
+    for(const m of S.land.marks){
+      if(m.tile&&!m.cells.some(c=>c[0]===tx&&c[1]===ty))continue;
+      menu.innerHTML+=button('restoreLand',m.tile?'恢复地貌':'平息'+esc(m.kind),m.id);
+      if(m.policy)menu.innerHTML+=button('landPolicy',m.policy==='守护'?'解除庇护':'庇护森林',m.id,
+        'data-policy="'+(m.policy==='守护'?'采伐':'守护')+'"');
+    }
+  }
+  menu.querySelectorAll('details').forEach(d=>{
+    d.querySelector('summary').onclick=e=>{e.preventDefault();d.onmouseenter()};
+    d.onmouseenter=()=>{
+    menu.querySelectorAll('details').forEach(o=>o.open=o===d);
+    menu.style.top=Math.max(4,Math.min(py,rect.height-menu.offsetHeight-5))+'px';
+    };
+  });
   menu.style.left = px + 'px';
   menu.style.top = py + 'px';
   menu.hidden = false;
@@ -1938,7 +1830,6 @@ function hideCtx() {
   const menu = $('#ctxmenu');
   if (menu) menu.hidden = true;
 }
-
 cv.addEventListener('mousemove', e => {
   if (!S || !S.started) return;
   const pt = canvasPoint(e);
@@ -1953,16 +1844,9 @@ cv.addEventListener('contextmenu', e => {
   const pt=canvasPoint(e);
   showCtx(e,Math.floor(pt.x/T),Math.floor(pt.y/T));
 });
-
-/* ------------------------------------------------------------------ 输入框 */
-document.addEventListener('keydown',e=>{
-  if(e.target.id==='decreeInput'&&e.key==='Enter'&&!e.isComposing){e.preventDefault();sendDecree()}
-});
-
 /* ------------------------------------------------------------------ 启动 */
 renderEntry();
 poll();
-
 // 凡间视角
 let cam={x:0,y:0,z:1}, drag=null,dragged=false,route=0,moving=false;
 const selfPerson=()=>S.people.find(p=>p.id===S.visit.id);
@@ -2036,7 +1920,6 @@ document.addEventListener('change',e=>{
 async function meet(p){
   if(dist(p,selfPerson())>3)return toast('请走到对方三格以内。');
   pauseWorld();
-
   panel(p.name,'<div id="lines">正在聆听…</div><form id="chatForm"><input maxlength="200" autocomplete="off" placeholder="你还记得从前的事吗？"><button class="primary-btn">说话</button></form>',
     (p.id===S.visit.id?'意识深处':p.job)+' · 时间已暂停 · '+(S.ai.enabled?'AI 对话，故障时本地回应':'本地回应 · 可问爱、往事、神明'));
   const form=$('#chatForm'), inp=form.querySelector('input'), btn=form.querySelector('button');
@@ -2069,7 +1952,6 @@ Object.assign(ACTIONS,{
   },
   incarnate(){changeView('enter',{kind:'new',name:$('#vname').value,sex:$('#vsex').value})},
   host(el){changeView('enter',{kind:'host',id:el.dataset.id,aware:$('#aware').checked})},
-
   inner(){meet(selfPerson())},
   near(){
     pauseWorld();
@@ -2079,7 +1961,7 @@ Object.assign(ACTIONS,{
   depart(){
     pauseWorld();
     if(S.visit.kind==='host')return changeView('leave',{});
-    panel('离开以后',choices([['independent','赋予独立人格','留在河湾，自己决定日后的人生。'],['echo','延续旅人的生活','依照本地规则生活，倾向拜访最近谈过的人。'],['sleep','沉睡','时间停驻，下次可从降临菜单唤醒。'],['vanish','消散','身体永久消失，交谈过的人仍保有记忆。']],'fate'));
+    panel('离开以后',choices([['independent','自由生活','留在河湾，自己决定日后的人生。'],['sleep','沉睡','时间停驻，下次可从降临菜单唤醒。'],['vanish','消散','身体永久消失，交谈过的人仍保有记忆。']],'fate'));
   },
   fate(el){changeView('leave',{fate:el.dataset.id})},
   async archive(){
@@ -2102,7 +1984,7 @@ Object.assign(ACTIONS,{
       return '<article class="missive"><small>第 '+n.day+' 日 · '+esc(n.name||p?.name||'佚名')+'</small><p>'+esc(n.text)+'</p>'+(!p?.alive?'已故':p.watched?'已注视':'<button class="mini-btn gold" data-act="observe" data-id="'+escAttr(n.pid)+'">静默注视</button>')+'</article>'
     });
     const log=items.filter(n=>n.kind!=='人物').map(n=>'<div class="them"><small>第 '+n.day+' 日 · '+(n.kind==='history'?'史书':n.kind==='faith'?'讲章':'实录')+'</small>'+esc(n.text)+'</div>');
-    panel('河湾纪事',compare+(rows.length?'<details open><summary>人物志 · '+rows.length+'</summary>'+rows.join('')+'</details>':'')+log.join('')||'尚无记载','第 '+S.day+' 日 · 已暂停 · 关闭后点倍率继续');
+    panel('河湾纪事',(S.visit?'':'<button class="path" data-act="land">神迹与撤回</button>')+compare+(rows.length?'<details open><summary>人物志 · '+rows.length+'</summary>'+rows.join('')+'</details>':'')+log.join('')||'尚无记载','第 '+S.day+' 日 · 已暂停 · 关闭后点倍率继续');
   },
   async journal(el){
     pauseWorld();
@@ -2111,9 +1993,8 @@ Object.assign(ACTIONS,{
     panel(S.people.find(p=>p.id===id).name+' · 生平',choices(r.kin,'journal')+(r.items.slice().reverse().map(m=>'<div class="mem"><span>第 '+m.day+' 日</span>'+esc(m.text)+'</div>').join('')||'尚无记录。'),'生平 · 已暂停 · 关闭后点倍率继续');
   }
 });
-
 function dismissBtn(id){
-  return '<button class="wishX" data-act="dismiss" data-id="'+escAttr(String(id))+'" title="不回应这份祈祷" aria-label="不回应这份祈祷">×</button>';
+  return '<button class="wishX" data-act="dismiss" data-id="'+escAttr(String(id))+'" title="不回应这份祈愿" aria-label="不回应这份祈愿">×</button>';
 }
 async function silence(body){
   try{
@@ -2122,7 +2003,7 @@ async function silence(body){
     if(modalKind==='prayers')closeModal();
     applyState(s);
     if(s.prayers.length)showPrayers();
-    toast(s.silent?'已保持沉默，祈祷不再提醒':body.all===false?'恢复聆听':'这一次，你没有回答。');
+    toast(s.silent?'已保持沉默，祈愿不再提醒':body.all===false?'恢复聆听':'这一次，你没有回答。');
   }catch{}
 }
 Object.assign(ACTIONS,{
@@ -2167,19 +2048,18 @@ function drawSpeech(g,people){
   }
   g.restore();
 }
-
 function showLand(focus){
   pauseWorld();
   const data=S.land;
   const marks=data.marks.slice().reverse().sort((a,b)=>Number(b.id===focus)-Number(a.id===focus));
   const rows=marks.map(m=>{
     const pos=m.tile?' · '+m.tile.join(', ')+' · 余 '+m.cells.length+' 格':' · 余 '+(m.until-S.day)+' 日';
-    const policy=m.policy?'<div class="grove">'+['采伐','守护','荒野'].map(v=>'<button data-act="landPolicy" data-id="'+m.id+'" data-policy="'+v+'" class="hud-btn '+(m.policy===v?'descend':'')+'">'+v+'</button>').join('')+'</div>':'';
+    const policy=m.policy?'<div class="grove">'+['采伐','守护'].map(v=>'<button data-act="landPolicy" data-id="'+m.id+'" data-policy="'+v+'" class="hud-btn '+(m.policy===v?'descend':'')+'">'+v+'</button>').join('')+'</div>':'';
     return '<section class="earthMark"><small>第 '+m.day+' 日'+pos+'</small><b>'+esc(m.kind)+'</b> <button class="link-btn" data-act="restoreLand" data-id="'+m.id+'">'+(m.tile?'修复地貌':'平息灾害')+'</button>'+policy+'</section>';
   }).join('');
-  panel('神迹与林地', (data.undo?'<button class="primary-btn" data-act="undoLand">撤回最近一次改地或天灾</button><p>仅限当日。恢复施法前整个世界，包括生死、信仰和存粮。</p>':'')+
+  panel('神迹记录', (data.undo?'<button class="primary-btn" data-act="undoLand">撤回最近一次改地或天灾</button><p>仅限当日。恢复施法前整个世界，包括生死、信仰和存粮。</p>':'')+
     '<p>山湖满两年后逐年消退。修复地貌或平息灾害会保留已经发生的死亡、损失和记忆。</p>'+
-    '<p>近林可供采伐。守护林系有金绳，荒野无人经营。伐木四棵可成为伐木工。</p>'+
+    '<p>近林可供采伐。守护林系有金绳。伐木四棵可成为伐木工。</p>'+
     (rows||'<p>暂无可修复的神迹。</p>'),'河湾 · 木材 '+data.wood+' · 时间已暂停');
 }
 async function landAction(body){
@@ -2198,7 +2078,6 @@ Object.assign(ACTIONS,{
   undoLand(){if(confirm('回到最近一次改地或天灾前？这会撤销该次施法后同日的其他变化。'))landAction({op:'undo'})},
   release(el){landAction({op:'release',id:el.dataset.id})}
 });
-
 // 众生有灵
 document.addEventListener('change',e=>{
   if(e.target.id!=='destiny')return;
@@ -2246,16 +2125,15 @@ function portrait(p){
 const citizen=id=>S.people.find(x=>x.id===id);
 function soulCard(p){
   let html=p.watched?`<div class="soul">${portrait(p)}<span>${p.awareWatch?'感知到神明':'隐秘注视'} · ${p.shield>S.day?'护盾至第'+p.shield+'日':'生平存录'}<br>${esc(p.plan||p.job)}</span></div>`:'';
-  if(p.epitaph||p.familyText||p.mined)html+='<p class="bio">'+esc(p.epitaph||p.familyText)+(p.mined?' · 采矿 '+p.mined+' 次':'')+'</p>';
+  if(p.epitaph||p.familyText)html+='<p class="bio">'+esc(p.epitaph||p.familyText)+'</p>';
   if(p.alive&&p.age>=18){
-    html+=`<button class="mini-btn gold" data-act="idea" data-id="${p.id}">扭曲 · 种下念头</button>`;
     for(const i of p.ideas)html+=`<p class="bio">${i.kind} · ${esc(citizen(i.target)?.name)} · ${esc(i.words)}<br>${i.remaining?'还会触发 '+i.remaining+' 次':'已经发生'} <button class="mini-btn" data-act="forget" data-idea="${i.id}" data-id="${p.id}">停止暗示</button></p>`
   }
   return html
 }
 function chooseWatch(id){
   pauseWorld();
-  panel('注视为代行 · '+citizen(id).name,choices([[id,'悄悄注视','不让对方知道你的存在。'],[id,'让对方察觉','这次注视将留在记忆里。']],'observe'));
+  panel('关注 · '+citizen(id).name,choices([[id,'悄悄注视','不让对方知道你的存在。'],[id,'让对方察觉','这次注视将留在记忆里。']],'observe'));
   document.querySelectorAll('[data-act="observe"]')[1].dataset.aware='1'
 }
 let lastLetter=0;
@@ -2266,7 +2144,7 @@ function openHighlight(h){
   pauseWorld();
   const p=citizen(h.pid);
   panel((h.urgent?'危局':'人物志')+' · '+(p?.name||'河湾'),'<p>'+esc(h.text)+'</p>'+
-    (p?.alive?(p.watched?'已注视　':'<button class="path" data-act="observe" data-id="'+escAttr(p.id)+'">静默注视 · 成为代行</button>'):'')+
+    (p?.alive?(p.watched?'已注视　':'<button class="path" data-act="observe" data-id="'+escAttr(p.id)+'">静默关注</button>'):'')+
     '<button class="mini-btn" data-act="dismissEvent" data-id="'+h.id+'">略过</button>','第 '+h.day+' 日 · 已暂停 · 关闭后点倍率继续');
 }
 function checkLetters(){
@@ -2304,7 +2182,7 @@ function checkLetters(){
   const l=S.letters.at(-1);
   if(l&&l.id>lastLetter&&!S.visit){
     lastLetter=l.id;
-    toast(citizen(l.pid)?.name+' · '+l.text+'（查看祈祷）')
+    if(!S.silent&&citizen(l.pid)?.watched)toast(citizen(l.pid)?.name+' · '+l.text+'（查看祈愿）')
   }
 }
 async function story(op,b,done){
@@ -2318,42 +2196,19 @@ Object.assign(ACTIONS,{
     const id=el.dataset.id;
     try{const res=await post('watch',{id,aware:!!el.dataset.aware});closeModal();applyState(res);selectPerson(id)}catch{}
   },
-  sendLetter(){sendDecree()},
-  letters(){
-    hideCtx();pauseWorld();
-    const form='<div class="composer"><input id="decreeInput" maxlength="200" placeholder="自由神谕 · 最多三道，以分号分开"><button id="decreeBtn" data-act="sendLetter">落言</button></div>';
-    panel('降下神谕',form,'时间已暂停')
-  },
   guide(el){
-    const d=el.dataset,answer=d.dream?$('#answer'+d.id).value.trim():'';
-    if(d.dream&&!answer)return toast('请写下梦中的指引');
-    story('guide',{id:+d.id,punish:!!d.punish,pick:d.pick,dream:!!d.dream,answer},showPrayers)
+    const d=el.dataset;
+    story('guide',{id:+d.id,punish:!!d.punish,pick:d.pick},showPrayers)
   },
-  idea(el){
-    pauseWorld();const id=el.dataset.id;
-    panel('给 '+citizen(id).name+' 种下念头',`<p>只改变感受。如何回应，由两人自己决定。</p>
-    <select id="trigger"><option>相遇</option><option>记忆</option><option>疏离</option></select>
-    <select id="other">${S.people.filter(p=>p.id!==id&&p.alive&&p.age>=18).map(p=>'<option value="'+p.id+'">'+esc(p.name)+'</option>').join('')}</select>
-    <p>相遇和疏离在走近时触发，记忆立即写入。文字会成为人物的内心独白。</p>
-    <input id="words" maxlength="120" placeholder="例如，忽然觉得他笑起来很好看。">
-    <p><label><input type="checkbox" id="strong">强烈</label>　<label><input type="checkbox" id="repeat">反复四次</label>　<label><input type="checkbox" id="sense">察觉异常</label></p>
-    <button class="primary-btn" data-act="plant" data-id="${id}">种下念头 · ${S.mode==='free'?'无限':'信仰 8'}</button>`)
+  shapeHere(el){startIntent({action:'terraform',tile:[ctxInfo.x,ctxInfo.y],shape:el.dataset.id})},
+  disasterHere(el){startIntent({action:'disaster',disaster:el.dataset.id})},
+  createHere(el){story('build',{kind:el.dataset.id,pos:[ctxInfo.x,ctxInfo.y],wonder:true})},
+  animalInfo(el){
+    const a=S.wild.animals.find(q=>String(q.id)===el.dataset.id);
+    if(a)panel(a.kind,'<p>'+esc(a.species||a.kind)+' · 特性 '+a.strength+' 份</p><button class="path" data-act="packs">山海兽谱</button>')
   },
-  plant(el){story('suggest',{id:el.dataset.id,target:$('#other').value,kind:$('#trigger').value,words:$('#words').value,repeat:$('#repeat').checked,aware:$('#sense').checked,strong:$('#strong').checked})},
   forget(el){story('forget',{id:el.dataset.id,idea:+el.dataset.idea})}
 })
-
-let buildPos=null;
-function townMenu(pos=null){
-  pauseWorld(); buildPos=pos;
-  const t=S.town;
-  panel(pos?'选址 · '+pos.join('，'):'河湾营建',`<p>木材 ${t.wood}　石料 ${t.stone}　铁 ${t.iron}　矿脉 ${t.mine.join('，')}</p>
-  <p>居民会自行开工。也可指定项目，或立即赐下耐久更高的奇观。${pos?'':'在地图上点空地或水面可以选址。'}</p>
-  ${t.sites.map(a=>`<button class="mini-btn" data-act="site" data-id="${a.id}">${a.wonder?'✦ ':''}${a.kind} · ${a.status}</button>`).join(' ')}
-  ${Object.entries(t.cost).map(([k,c])=>`<div class="them"><b>${k}</b>　${t.effect[k]}<br>
-  <button class="mini-btn" data-act="build" data-id="${k}">备料 · 木 ${c[0]} 石 ${c[1]} 铁 ${c[2]}</button>
-  <button class="mini-btn gold" data-act="wonder" data-id="${k}">奇观 · ${S.mode==='free'?'无限':'信仰 '+c[3]}</button></div>`).join('')}`)
-}
 function openSite(a){
   pauseWorld();
   const k=a.kind,reading=a.hp&&['教堂','图书馆'].includes(k);
@@ -2382,9 +2237,6 @@ function openSite(a){
   for(const x of [77,102]){rect(x,27,1,7,'#eee5cf');rect(x,24,1,3,'#ffbf46')}
 }
 Object.assign(ACTIONS,{
-  town(){townMenu()},ctxTown(){const c=ctxInfo;hideCtx();townMenu([c.x,c.y])},
-  build(el){story('build',{kind:el.dataset.id,pos:buildPos},()=>townMenu())},
-  wonder(el){story('build',{kind:el.dataset.id,pos:buildPos,wonder:true},()=>openSite(S.town.sites.at(-1)))},
   site(el){openSite(S.town.sites.find(a=>a.id===+el.dataset.id))},
   book(el){const b=S.town.books[+el.dataset.id];panel(b.title,`<article class="page">${esc(b.text)}</article><button class="mini-btn" data-id="${el.dataset.id}" data-act="saveBook">抄录为 TXT</button>`,b.author+' 著 · '+b.kind)},
   saveBook(el){const b=S.town.books[+el.dataset.id],a=document.createElement('a');a.href=URL.createObjectURL(new Blob([b.title+'　'+b.author+'\n\n'+b.text],{type:'text/plain;charset=utf-8'}));a.download=b.title+'.txt';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}
@@ -2430,7 +2282,6 @@ function drawVillage(g){
   for(const [mx,my,left] of S.wild.rocks){
   if(!left){r(mx*T+6,my*T+14,19,6,'#665743');continue}
   g.save();g.translate(mx*T+16,my*T+16);g.scale(left>12?1:left>6?.78:.56,left>12?1:left>6?.78:.56);g.translate(-16,-16);
-
   for(let i=0;i<6;i++){let x=i*4,y=12+(i-3)**2;r(x,y,9,10,'#4a4350');r(x,y,7,6,'#93939a');r(x+2,y+1,3,2,'#e3ad69')}
   g.restore()}
   for(const a of S.town.sites){
@@ -2457,7 +2308,7 @@ function drawVillage(g){
     if(a.wonder){g.fillStyle='#ffe189';g.font='bold 17px serif';g.fillText('✦',x+24,y-18)}
   }
 }
-let expandedPerson=null,quietBubbles=false;
+let bioTab={},quietBubbles=false;
 const stockNames=['人口','粮','木','石','铁','肉'];
 function stocks(){return [S.people.filter(p=>p.alive).length,Math.floor(S.stockpile),S.town.wood,S.town.stone,S.town.iron,S.wild.meat]}
 function resources(){
@@ -2533,21 +2384,19 @@ document.addEventListener('keydown',e=>{
 });
 Object.assign(ACTIONS,{
  resumeView(){document.body.classList.remove("observeOnly")},
- expandBio(el){el.parentNode.open=!el.parentNode.open;expandedPerson=el.parentNode.open?selectedId:null},
- replant(){const {x,y}=ctxInfo;hideCtx();story("replant",{x,y},()=>toast("村民会在空闲时前往补种。"))},
- ore(){const {x,y}=ctxInfo;hideCtx();story('ore',{x,y},()=>toast('岩层隆起，矿脉显露。'))},
- mandate(el){
-   const id=el.dataset.id,p=citizen(id);
-   panel('授予代行 · '+p.name,choices([['赈粮','赈粮','为附近饥饿最重的人缓解饥饿。'],['救病','救病','救治附近一位患病的人。'],['安抚','安抚','抚慰附近正在哀悼的人。'],['','收回权柄','停止代行施展奇迹。']],'grantRight'),'每人一项 · 十格内 · 每三十日至多一次 · 取消注视时收回');
-   document.querySelectorAll('[data-act=grantRight]').forEach(btn=>btn.dataset.pid=id)
+ bioTab(el){
+   const {id,v}=el.dataset;
+   if(twistPick)return;
+   bioTab=bioTab.id===id&&bioTab.name===v?{}:{id,name:v};
+   updateCard()
  },
- grantRight(el){story('empower',{id:el.dataset.pid,right:el.dataset.id},ACTIONS.focusList)},
+ ore(){const {x,y}=ctxInfo;hideCtx();story('ore',{x,y},()=>toast('岩层隆起，矿脉显露。'))},
  focusList(){
    pauseWorld();
    const rows=S.people.filter(p=>p.watched).sort((a,b)=>Number(!!b.prayer)-Number(!!a.prayer)).map(p=>
-     '<div class="deputy"><button class="path soul" data-act="openPersonFromModal" data-id="'+p.id+'">'+portrait(p)+'<span>'+esc(p.name)+' · '+esc(p.job)+'<small>'+esc(p.alive?(p.prayer?'正在向你祈祷':p.activity):p.epitaph)+'</small></span></button>'+
-     (p.alive?'<button class="mini-btn gold" data-act="mandate" data-id="'+p.id+'">'+esc(p.mandate||'赋予权柄')+'</button>':'')+'</div>');
-   panel('特别关注 · 代行',rows.join('')||'注视一位居民，即可在这里找到对方。','点击画像查看人物 · 点击权柄可更换或收回')
+     '<div class="deputy"><button class="path soul" data-act="openPersonFromModal" data-id="'+p.id+'">'+portrait(p)+'<span>'+esc(p.name)+' · '+esc(p.job)+'<small>'+esc(p.alive?(p.prayer?'正在向你祈愿':p.activity):p.epitaph)+'</small></span></button>'+
+     '</div>');
+   panel('特别关注',rows.join('')||'注视一位居民，即可在这里找到对方。','点击画像查看人物')
  },
  relics(){
   pauseWorld();
@@ -2555,16 +2404,18 @@ Object.assign(ACTIONS,{
   const options=live.map(p=>`<option value="${esc(p.id)}">${esc(p.name)} · ${p.pathElement||'未定系'}</option>`).join('');
   const graves=S.people.filter(p=>!p.alive&&items.some(([,v])=>v===p.id));
   const boxes=[...new Set(items.map(([,v])=>v).filter(v=>v?.startsWith('vault:')))];
-  panel('万物有灵 · 遗匣',`<p>时间会磨损意志，却不会磨损超凡。分开承接会撕裂残志。无人知晓匣中还剩多少旧念。</p>
-  <button class="path" data-act="relicPolicy">狩猎所得 · ${z.sealHunt?'一律封存':'当场吸收'}（点击切换）</button>
-  <button class="path" data-act="relicShare">当场吸收时 · ${z.shareHunt?'两名猎手分取多份特性':'由一人承接'}（点击切换）</button>
+  const overview='<h3>元素守恒 · 共 '+Object.keys(z.spirits).length+' 份</h3><p>同系 1 / 3 / 5 份升阶。每份让祷告多停留两日，关注者仍然优先。</p>'+[...'火水风土雷'].map((k,i)=>{
+ const entries=Object.entries(z.spirits).filter(([id])=>id.startsWith(k));
+ const people=S.people.filter(p=>entries.some(([,v])=>p.id===v));
+ const wild=entries.filter(([,v])=>z.animals.some(a=>a.id===v)).length;
+ return '<p><b>'+k+' · 野外 '+wild+'/'+entries.length+'</b>　'+['生火 → 冶炼 → 火海','引水增粮','御风 → 疾行 → 飞行','岩甲 → 采矿筑山 → 点石成金','电能 → 短距闪现 → 长距闪现'][i]+'<br>'+people.map(p=>esc(p.name)+(p.alive?'':'（随葬）')+' × '+entries.filter(([,v])=>v===p.id).length).join('、')+'</p>'
+ }).join('')+'';
+  panel('超凡 · 遗匣',overview+`<p>时间会磨损意志，却不会磨损超凡。分开承接会撕裂残志。无人知晓匣中还剩多少旧念。</p>
   <h3>随葬特性</h3>${graves.map(p=>`<button class="path" data-act="relicGrave" data-id="${esc(p.id)}">封存 · ${esc(p.name)}（${items.filter(([,v])=>v===p.id).length} 份）</button>`).join('')||'暂无'}
   <h3>封存中的遗匣</h3>${boxes.map((v,i)=>`<fieldset><legend>遗匣 ${i+1} · ${z.sealedDay?.[v]!=null?'已封存 '+(S.day-z.sealedDay[v])+' 日':'年代不详'}</legend>
   ${items.filter(([,o])=>o===v).map(([k])=>`<label><input type="checkbox" value="${esc(k)}" checked> ${esc(k)}　</label>`).join('')}
-  <p><select>${options}</select></p><button class="path" data-act="relicOpen" data-id="${esc(v)}">将勾选的特性交给此人</button></fieldset>`).join('')||'尚无遗匣。可切换狩猎规则，或封存随葬特性。'}`,'一年六十日 · 启封后立即吸收')
+  <p><select>${options}</select></p><button class="path" data-act="relicOpen" data-id="${esc(v)}">将勾选的特性交给此人</button></fieldset>`).join('')||'尚无遗匣。可封存随葬特性。'}`,'一年六十日 · 启封后立即吸收')
  },
- relicShare(){story('relic',{mode:'share'},ACTIONS.relics)},
- relicPolicy(){story('relic',{mode:'policy'},ACTIONS.relics)},
  relicGrave(el){story('relic',{mode:'grave',owner:el.dataset.id},ACTIONS.relics)},
  relicOpen(el){
   const box=el.closest('fieldset'),keys=[...box.querySelectorAll('input:checked')].map(e=>e.value);
@@ -2575,16 +2426,11 @@ Object.assign(ACTIONS,{
  pauseWorld();const z=S.wild;
  const a=S.legacy;
  const book=a?.season?'<h3>'+a.season+' · 余粮可食 '+a.days+' 日</h3><p>在世 '+S.people.filter(p=>p.alive).length+' 人 · 历代 '+S.people.length+' 人 · 其中未满十六岁 '+S.people.filter(p=>p.alive&&p.isChild).length+' 人</p><p>仓容 '+a.capacity+' 份 · 粮窖 '+a.stores+' 座 · 超出部分露天存放，腐败加快。</p><p>本季采集 +'+a.gather+'　消耗 −'+a.eaten+'　腐败 −'+a.loss+'<br>耕田 '+a.fields.length+' 块 · 最近秋收 '+a.harvest+' 份</p><details><summary>氏族记事与田契</summary>'+a.fields.map(f=>'<p>田 ('+f.x+','+f.y+') · '+esc(S.people.find(p=>p.id===f.owner)?.name||'无主')+' · 地力 '+f.soil+' · '+(f.sown?'在田':'休耕')+'</p>').join('')+a.log.slice().reverse().map(t=>'<p>'+esc(t)+'</p>').join('')+'</details>':'';
- panel('河湾账簿','<button class="path" data-act="relics">万物有灵 · 遗匣与封存</button>'+book+stocks().map((n,i)=>{
+ panel('河湾账簿',book+stocks().map((n,i)=>{
  const data=z.trend.map(row=>row[i+1]).concat(n),max=Math.max(1,...data),min=Math.min(...data);
  const line=data.map((v,j)=>j*208/Math.max(1,data.length-1)+','+(31-28*(v-min)/Math.max(1,max-min))).join(' ');
  return '<div class="stockline">'+stockNames[i]+' '+n+'<svg viewBox="0 0 210 34" width="210"><polyline points="'+line+'" stroke="#936027" stroke-width="2" fill="none"/></svg>'+min+' – '+max+'</div>'
- }).join('')+'<p>圈养羊 '+z.herd+' · 野外动物 '+z.animals.length+' · '+['口耳相传','刻字记事','书馆传习'][z.script]+'</p><h3>元素守恒 · 共 '+Object.keys(z.spirits).length+' 份</h3><p>同系 1 / 3 / 5 份升阶。每份让祷告多停留两日，关注者仍然优先。</p>'+[...'火水风土雷'].map((k,i)=>{
- const entries=Object.entries(z.spirits).filter(([id])=>id.startsWith(k));
- const people=S.people.filter(p=>entries.some(([,v])=>p.id===v));
- const wild=entries.filter(([,v])=>z.animals.some(a=>a.id===v)).length;
- return '<p><b>'+k+' · 野外 '+wild+'/'+entries.length+'</b>　'+['生火 → 冶炼 → 火海','引水增粮','御风 → 疾行 → 飞行','岩甲 → 采矿筑山 → 点石成金','电能 → 短距闪现 → 长距闪现'][i]+'<br>'+people.map(p=>esc(p.name)+(p.alive?'':'（随葬）')+' × '+entries.filter(([,v])=>v===p.id).length).join('、')+'</p>'
- }).join('')+'<h3>兽群与村庄</h3><p>金 '+z.gold+' · '+(z.bows?'已制铁弩，可对空':'尚无铁弩，无法狩猎飞兽')+' · 木矛 '+(z.spears||0)+' · 围攻者 '+z.raiders.length+'</p><p>每人每十日需一份肉，超过三十日缺肉会减产，患病时死亡风险加倍。</p>'+(z.lesson?'<p>第 '+z.lesson.day+' 日的教训 · '+esc(z.lesson.text)+'</p>':'')+z.animals.filter(a=>a.strength>1).sort((a,b)=>b.strength-a.strength).slice(0,8).map(a=>'<div>'+esc(a.kind)+' · '+a.strength+' 份 · ('+a.x+', '+a.y+')</div>').join('')+z.log.slice(-12).reverse().map(([d,m])=>'<div>第 '+d+' 日　'+esc(m)+'</div>').join(''),'第 '+(z.trend[0]?.[0]||S.day)+' – '+S.day+' 日 · 各项独立刻度')
+ }).join('')+'<p>圈养羊 '+z.herd+' · 野外动物 '+z.animals.length+' · '+['口耳相传','刻字记事','书馆传习'][z.script]+'</p><h3>兽群与村庄</h3><p>金 '+z.gold+' · '+(z.bows?'已制铁弩，可对空':'尚无铁弩，无法狩猎飞兽')+' · 木矛 '+(z.spears||0)+' · 围攻者 '+z.raiders.length+'</p><p>每人每十日需一份肉，超过三十日缺肉会减产，患病时死亡风险加倍。</p>'+(z.lesson?'<p>第 '+z.lesson.day+' 日的教训 · '+esc(z.lesson.text)+'</p>':'')+z.animals.filter(a=>a.strength>1).sort((a,b)=>b.strength-a.strength).slice(0,8).map(a=>'<div>'+esc(a.kind)+' · '+a.strength+' 份 · ('+a.x+', '+a.y+')</div>').join('')+z.log.slice(-12).reverse().map(([d,m])=>'<div>第 '+d+' 日　'+esc(m)+'</div>').join(''),'第 '+(z.trend[0]?.[0]||S.day)+' – '+S.day+' 日 · 各项独立刻度')
  },
  packs(){
    pauseWorld();
@@ -2617,15 +2463,17 @@ Object.assign(ACTIONS,{
    panel('山海兽谱',(records.join('')||'<p>还没有兽族开智。共同生活、聚合与受伤都可能促成觉醒。</p>')+'<h3>五系技艺</h3>'+rows.join(''),'展开族名查看经历与选择 · 金旗为族地，青旗表示友好，红旗表示交战')
  },
  moreWorld(){
- pauseWorld();panel('万象','<div class="realm"><button data-act="roster">众生</button><button data-act="civ">文明</button><button data-act="packs">兽族</button><button data-act="settings">设置</button></div><button class="path" data-act="town">营建 · 村庄与奇观</button><button class="path" data-act="ledger">账簿 · 资源与元素</button><button class="path" data-act="relics">万物有灵 · 遗匣与封存</button><button class="path" data-act="bubbleSwitch">'+(quietBubbles?'显示':'隐藏')+'村民对白</button><button class="path" data-act="observeOnly">静观世界 · Tab 返回</button><h3>暂离人间</h3><p>时间会真实推进并保存，遇到注视者的致命危机会提前返回。</p>'+choices([10,50,100].map(n=>[n,'离去 '+n+' 年','推进 '+n*60+' 日']),'away'))
+ pauseWorld();panel('万象','<div class="realm">'+[['roster','众生'],['civ','文明'],['packs','兽族'],['ledger','资源'],['relics','超凡'],['settings','设置']].map(([act,label])=>'<button data-act="'+act+'">'+label+'</button>').join('')+'</div>')
  },
- bubbleSwitch(){quietBubbles=!quietBubbles;ACTIONS.moreWorld()},
+ skip(){pauseWorld();panel('暂离人间',choices([10,50,100].map(n=>[n,'离去 '+n+' 年','关注者遇险时提前返回']),'away'))
+ },
+ quietMode(){closeModal();document.body.classList.add('observeOnly')},
+ bubbleSwitch(){quietBubbles=!quietBubbles;toast(quietBubbles?'已隐藏对白':'已显示对白')},
  observeOnly(){closeModal();document.body.classList.add('observeOnly')},
  away(el){el.closest('.earth').innerHTML='岁月流逝中……';story('away',{years:+el.dataset.id},()=>{
  const a=S.returnNews;panel('重返人间','离去 '+a.days+' 日，人口从 '+a.start+' 变为 '+a.end+'。<p>仍在世的关注者 '+S.people.filter(p=>p.watched&&p.alive).length+' 人</p>'+S.wild.log.filter(([d])=>d>S.day-a.days).slice(-8).map(([d,m])=>'<div>第 '+d+' 日　'+esc(m)+'</div>').join(''))
  })}
 })
-
 function elements(id){
  return [...'火水风土雷'].flatMap(k=>{
  const n=Object.entries(S.wild.spirits).filter(([a,b])=>a.startsWith(k)&&b===id).length;

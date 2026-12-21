@@ -55,9 +55,7 @@ def main():
             assert again.returncode==0
             assert get(base,'/api/state')[1]['started']
             print('PASS repeat launch')
-            st, r = post(base, 'decree', {'text': '让b爱上c'})
-            assert r['status'] == 'question' and r['question']['field'] == 'layer', r
-            st, r2 = post(base, 'answer', {'token': r['token'], 'field': 'layer', 'value': '情感'})
+            st,r2=post(base,'intent',{'intent':dict(action='twist_love',person='p2',target='p3',layer='情感')})
             assert r2['status'] == 'preview' and r2['preview']['action'] == 'twist_love', r2
             st, s = post(base, 'confirm', {'token': r2['token']})
             assert st == 200 and any(0 < len(p['twists']) for p in s['people'])

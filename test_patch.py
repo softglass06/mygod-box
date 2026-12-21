@@ -55,9 +55,8 @@ class Patch(unittest.TestCase):
         reply=dict(id=self.w['letters'][-1]['id'],dream=True,answer='先救人')
         with self.assertRaises(Reject):souls.guide(self.w,reply)
         self.w['faith_pool']=8
-        souls.guide(self.w,reply)
-        self.assertEqual(self.w['faith_pool'],5)
-        self.assertEqual(self.a['guidance'],'先救人')
+        with self.assertRaises(Reject):souls.guide(self.w,reply)
+        self.assertEqual(self.w['faith_pool'],8)
 
     def test_mandate(self):
         with self.assertRaises(Reject):souls.empower(self.w,dict(id='p2',right='赈粮'))

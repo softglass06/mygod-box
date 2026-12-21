@@ -22,7 +22,6 @@ INTERPRET_PROMPT = """你是文字游戏《神说》的神谕解析器。玩家�
 - resurrect：复活死者。字段 person。
 - build_altar：建立祭坛。字段 place（营地旁/河边/林边 之一；原话没指定就留空）。
 - bless：赐福。字段 person、ability（长寿/丰产/医术/先知/通感/金石手 之一；原话没说具体哪一种就留空）。
-- dream：托梦。字段 person、message（梦里说的原话）。
 - harvest：让营地土地丰收（原话没指定地点时用这个）。
 - rain：降雨、甘霖、解除旱灾。
 - disaster：降下天灾。字段 disaster（洪水/旱灾/瘟疫 之一；原话只说“降下天灾”“惩罚他们”而没指明哪一种时留空）。

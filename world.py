@@ -16,8 +16,8 @@ TILE = {'grass': 0, 'water': 1, 'sand': 2, 'tree': 3, 'camp': 4, 'field': 5,
         'hut': 6, 'altar': 7, 'grave': 8, 'mountain': 9}
 BLOCKED = {TILE['water'], TILE['tree'], TILE['hut'], TILE['altar'], TILE['grave'], TILE['mountain']}
 
-LAYERS = ['意志','情感', '认知', '记忆', '因果', '概念']
-LAYER_DESC = {
+LAYERS = ['憎恨','恐惧','意志','情感', '认知', '记忆', '因果', '概念']
+LAYER_DESC = {'憎恨':'保留旧情，增添憎恨。','恐惧':'本能地回避对方。',
     '意志':'强制告别原伴侣并趋向目标，对方仍可拒绝。',
     '情感': '让心先于意志动起来。本人清楚知道，是你改了这份爱。',
     '认知': '本人确信自己从始至终爱的就是对方，会重新解释过往。',
@@ -865,6 +865,11 @@ def person_step(w, p, d, rnd):
         move_toward(w, p, rnd)
         return
     choose_action(w, p, d, rnd)
+    blocked=p.get('_blocked')
+    if blocked and d<blocked[2] and [p['tx'],p['ty']]==blocked[:2]:
+        around=[(x,y) for x,y in ((round(p['x'])+i,round(p['y'])+j)
+                for i,j in ((1,0),(-1,0),(0,1),(0,-1))) if walkable(w,x,y)]
+        if around:set_go(p,'wander',*rnd.choice(around))
 
 
 def move_toward(w, p, rnd):
@@ -877,30 +882,70 @@ def move_toward(w, p, rnd):
     if storm and w['day']%max(1,4-storm)==0 and walkable(w,round(tx),round(ty)) and abs(tx-p['x'])+abs(ty-p['y'])<=storm*6:
         p.update(x=tx,y=ty,speech=dict(kind='雷',text='闪现',until=w['day']+1))
         return
-    moved = False
-    dx, dy = tx - p['x'], ty - p['y']
-    if abs(dx) > 0.06:
-        s = min(step, abs(dx))
-        nx = p['x'] + (s if dx > 0 else -s)
-        if 0 <= nx < w['map']['w'] and (wind==3 or walkable(w, int(round(nx)), int(round(p['y']))) or int(round(nx)) == tx):
-            p['x'] = round(nx, 2)
-            moved = True
-    if abs(dy) > 0.06:
-        s = min(step, abs(dy))
-        ny = p['y'] + (s if dy > 0 else -s)
-        if 0 <= ny < w['map']['h'] and (wind==3 or walkable(w, int(round(p['x'])), int(round(ny))) or int(round(ny)) == ty):
-            p['y'] = round(ny, 2)
-            moved = True
-    if not moved:
-        p['stuck'] += 1
-        if p['stuck'] >= 4:
-            p['state'] = 'idle'
-            p['task'] = None
-            p['tx'] = p['ty'] = None
-            p['with'] = None
-            p['stuck'] = 0
-    else:
-        p['stuck'] = 0
+    start = round(p['x']), round(p['y'])
+    goal = tx, ty
+    if wind == 3:
+        for key, dest in [('x', tx), ('y', ty)]:
+            p[key] += max(-step, min(step, dest-p[key]))
+        return
+    if not walkable(w,*start):
+        spot = nearest_walkable(w,*start)
+        if spot:
+            p['x'],p['y'] = spot
+            return
+    if not walkable(w,*goal):
+        spot = nearest_walkable(w,*goal)
+        if spot:
+            p['tx'],p['ty'] = goal = tuple(spot)
+    path = p.get('_route', [])
+    if (not path or tuple(path[-1]) != goal or
+        abs(path[0][0]-start[0])+abs(path[0][1]-start[1]) > 1 or
+        not walkable(w,*path[0])):
+        path = p['_route'] = walking_path(w,start,goal)
+    if not path:
+        p.update(state='idle',task=None,tx=None,ty=None,stuck=0)
+        p['with']=None
+        p['_blocked']=[*goal,w['day']+12]
+        return
+    # Carry unused distance around corners without cutting across water.
+    while path and step > 0 and walkable(w,*path[0]):
+        x,y=path[0]
+        dx,dy=x-p['x'],y-p['y']
+        distance=abs(dx)+abs(dy)
+        if distance>step:
+            p.update(x=round(p['x']+step*dx/distance,3),y=round(p['y']+step*dy/distance,3))
+            break
+        p.update(x=x,y=y)
+        step-=distance
+        path.pop(0)
+
+
+def walking_path(w,start,goal):
+    """A* over passable tiles, including bridges. Cache only on the traveller."""
+    from heapq import heappop, heappush
+    if start==goal:return [list(goal)]
+    if not walkable(w,*goal):return []
+    todo=[(0,0,start)]
+    parent={start:None}
+    costs={start:0}
+    while todo:
+        _,neg,cell=heappop(todo)
+        if -neg!=costs[cell]:continue
+        if cell==goal:
+            path=[]
+            while cell!=start:
+                path.append(list(cell))
+                cell=parent[cell]
+            return path[::-1]
+        x,y=cell
+        for t in ((x+1,y),(x-1,y),(x,y+1),(x,y-1)):
+            cost=1-neg
+            if cost>=costs.get(t,float('inf')) or not walkable(w,*t):continue
+            costs[t]=cost
+            parent[t]=cell
+            h=abs(t[0]-goal[0])+abs(t[1]-goal[1])
+            heappush(todo,(cost+h,-cost,t))
+    return []
 
 
 def arrive(w, p, d, rnd):
@@ -1011,6 +1056,12 @@ def choose_action(w, p, d, rnd):
         if q and q['alive']:
             set_go(p,'chat',*_approach_tile(w,p,q),q['id'])
             return
+    if w['stockpile']<3*len(alive_people(w)) or p['hunger']>=55:
+        spots=sorted(w['forage_spots'],key=lambda t:abs(t[0]-p['x'])+abs(t[1]-p['y']))
+        for x,y in spots[:8]:
+            if walkable(w,x,y) and not (p.get('_blocked',[])[:2]==[x,y] and d<p['_blocked'][2]):
+                set_go(p,'forage',x,y)
+                return
     # 被扭曲的爱：总想靠近那个人
     if p.get('twists'):
         tw = p['twists'][-1]
@@ -1281,7 +1332,18 @@ def apply_twist(w, a, b, layer, d):
     before={pid:dict(r) for pid,r in a['rel'].items()}
     old_love=rv['love']
     rv['love'] = max(rv['love'], 95.0)
-    rv['hate'] = 0.0
+    if layer in ('憎恨','恐惧'):
+        rv['love']=old_love
+        if layer=='憎恨':rv['hate']=max(95,rv['hate'])
+        a['avoid']=b['id']
+        a['twists'].append(dict(target=b['id'],layer=layer,day=d,aware=True,
+            changes={b['id']:{'hate':rv['hate']-before[b['id']]['hate']}}))
+        line='我知道神改变了我的心。如今我对'+b['name']+'感到'+layer+'。'
+        add_memory(a,d,line)
+        mark_thought(a,line)
+        add_fx(w,'twist',a=a['id'],b=b['id'],life=28)
+        return
+    if layer!='情感':rv['hate']=0.0
     if old_partner and old_partner != b['id'] and layer == '意志':
         old = by_id(w, old_partner)
         a['partner'] = None
@@ -1418,18 +1480,6 @@ def do_bless(w, p, ability, d):
     mark_thought(p, f'得到赐福「{ability}」')
 
 
-def do_dream(w, p, message, d):
-    add_memory(p, d, f'梦里有个声音说：「{message}」。')
-    p['faith'] = min(100.0, p['faith'] + 6)
-    p['mood'] = '若有所思'
-    add_notice(w, 'miracle', f'你给{p["name"]}托了一个梦。', p['id'])
-    add_fx(w, 'dream', a=p['id'], life=12)
-    cure(w, p, d)
-    answer_prayer(w, p)
-    answer_kinds(w, ('family',), family=p.get('family'))
-    mark_thought(p, f'梦见一句话：{message}')
-
-
 def do_harvest(w, d):
     w['stockpile'] = round(w['stockpile'] + 38, 1)
     for p in alive_people(w):
@@ -1559,8 +1609,6 @@ def apply_action(w, intent):
         do_resurrect(w, by_id(w, intent['person']), d)
     elif action == 'bless':
         do_bless(w, by_id(w, intent['person']), intent['ability'], d)
-    elif action == 'dream':
-        do_dream(w, by_id(w, intent['person']), intent['message'], d)
     elif action == 'harvest':
         do_harvest(w, d)
     elif action == 'rain':
@@ -1869,7 +1917,7 @@ def mood_of(w, p, d):
         return '哀伤'
     if p.get('twists'):
         layer = p['twists'][-1]['layer']
-        return {'意志':'身不由己','情感': '心神不宁', '认知': '笃定', '记忆': '恍惚', '因果': '频频出神', '概念': '只念一人'}[layer]
+        return {'憎恨':'愤懑','恐惧':'不安','意志':'身不由己','情感': '心神不宁', '认知': '笃定', '记忆': '恍惚', '因果': '频频出神', '概念': '只念一人'}[layer]
     if p['partner']:
         return '安稳'
     if age_years(w, p) < 16:
@@ -1887,7 +1935,9 @@ def local_thought(w, p):
     target = by_id(w, tw['target']) if tw else None
     if tw and target:
         layer = tw['layer']
-        if layer == '情感':
+        if layer in ('恐惧','憎恨'):
+            line = f'为什么一见到{target["name"]}就感到{layer}？我还记得从前。'
+        elif layer == '情感':
             line = f'心跳不听我的话。我一闭上眼就看见{target["name"]}。可我知道，这份心动不是我自己长出来的。'
         elif layer == '认知':
             line = f'我以前怎么会以为那是别人呢？从很早很早以前，我心里的人就只有{target["name"]}。'

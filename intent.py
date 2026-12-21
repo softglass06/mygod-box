@@ -7,7 +7,6 @@ ACTIONS = {
     'resurrect': {'label': '召回亡者', 'cost': 30, 'channel': '神迹'},
     'build_altar': {'label': '筑立祭坛', 'cost': 10, 'channel': '神迹'},
     'bless': {'label': '赐福', 'cost': 8, 'channel': '神迹'},
-    'dream': {'label': '托梦', 'cost': 3, 'channel': '神谕'},
     'harvest': {'label': '丰收', 'cost': 12, 'channel': '神迹'},
     'rain': {'label': '甘霖', 'cost': 10, 'channel': '神迹'},
     'disaster': {'label': '天灾', 'costs': {'洪水': 25, '旱灾': 18, '瘟疫': 28}, 'channel': '天灾'},
@@ -18,13 +17,12 @@ FIELDS = {
     'resurrect': ['person'],
     'build_altar': ['place'],
     'bless': ['person', 'ability'],
-    'dream': ['person', 'message'],
     'harvest': [],
     'rain': [],
     'disaster': ['disaster'],
     'terraform': ['shape', 'place'],
 }
-HINTS = ('当前可用：扭曲情感、召回亡者、筑立祭坛、赐福（长寿/丰产/医术/先知/通感/金石手）、托梦、丰收、甘霖、'
+HINTS = ('当前可用：扭曲情感、召回亡者、筑立祭坛、赐福（长寿/丰产/医术/先知/通感/金石手）、丰收、甘霖、'
          '天灾（洪水/旱灾/瘟疫）、改天换地（拔山/引水成湖/育林）。')
 
 
@@ -77,7 +75,7 @@ def normalize(w, raw):
     if action == 'unknown' or action not in ACTIONS:
         return unknown(str(raw.get('note') or ''))
     out = {'action': action}
-    if action in ('twist_love', 'resurrect', 'bless', 'dream'):
+    if action in ('twist_love', 'resurrect', 'bless'):
         out['person'] = resolve_person(w, raw.get('person'))
     if action == 'twist_love':
         out['target'] = resolve_person(w, raw.get('target'))
@@ -89,9 +87,6 @@ def normalize(w, raw):
         for k in world.ABILITIES:
             if ab and (k in ab or ab in k):
                 out['ability'] = k
-    if action == 'dream':
-        msg = raw.get('message')
-        out['message'] = str(msg).strip()[:80] if isinstance(msg, str) and msg.strip() else None
     if action in ('build_altar', 'terraform'):
         place = str(raw.get('place') or '').strip()
         if '河' in place:
@@ -196,26 +191,6 @@ def local_parse(w, text):
             place = '营地旁'
         return {'action': 'build_altar', 'place': place}
 
-    # 托梦
-    if '托梦' in t:
-        msg = None
-        mm = re.search(r'[：:，,](.+)$', t)
-        if mm:
-            msg = mm.group(1).strip('「」“”"\'')
-        else:
-            mm = re.search(r'(?:说|告诉[他她]?)(.+)$', t)
-            if mm:
-                msg = mm.group(1).strip('「」“”"\'')
-        hits = found_in(t)
-        person = None
-        mm2 = re.search(r'(?:托梦给|给|向|为|对)?([^，。：:\s]{0,6}?)托梦', t)
-        if mm2:
-            h2 = found_in(mm2.group(1))
-            if h2:
-                person = h2[0]
-        if person is None and len(hits) == 1:
-            person = hits[0]
-        return {'action': 'dream', 'person': person, 'message': msg}
 
     # 赐福
     ab = None
@@ -443,13 +418,6 @@ def build_preview(w, intent):
             lines.append(f"这份恩赐会回应 {p['name']} 此刻跪着的祈祷。")
         limits = '恩赐会留在TA身上，直到生命尽头。'
         hl = {'person': p['id']}
-    elif action == 'dream':
-        p = world.by_id(w, intent['person'])
-        title = f"托梦 · {p['name']}"
-        understanding = f"给 {p['name']} 托一个梦，梦里那句话是：「{intent['message']}」。"
-        lines = ['梦只会传达话语，不会命令TA做事。怎么理解，由TA自己决定。']
-        limits = '比起直接赐福，梦更轻，也更暧昧。'
-        hl = {'person': p['id']}
     elif action == 'harvest':
         title = '丰收'
         understanding = '让营地的田地一夜丰收。'
@@ -545,16 +513,6 @@ def step(w, intent):
         p = world.by_id(w, intent['person'])
         if not p or not p['alive']:
             raise Reject('此人已经不在人世，恩赐落不下去。')
-    elif action == 'dream':
-        if not intent.get('person'):
-            if not [p for p in w['people'] if p['alive']]:
-                raise Reject('此刻世上已经没有人了。')
-            return 'question', question_for(w, intent, 'person')
-        p = world.by_id(w, intent['person'])
-        if not p or not p['alive']:
-            raise Reject('此人已经不在人世，托梦传不到那里。')
-        if not intent.get('message'):
-            return 'question', question_for(w, intent, 'message')
     elif action == 'build_altar':
         if intent.get('tile') is None:
             if not intent.get('place'):

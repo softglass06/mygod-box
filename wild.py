@@ -112,6 +112,8 @@ def step(w,d,busy):
         elif z['script']==1 and writing and d-z['literate']>=180:
             z['script']=2
             record(w,'书馆传字已久，家族开始给新生儿取姓和书名。')
+    if d%16==0 and z.get('stumps') and not z.get('planting'):
+        z['planting']=list(z['stumps'][(d//16)%len(z['stumps'])][:2])
     if z.get('planting'):
         E.plant(w,people,busy,d)
     if d%60==0:
@@ -216,7 +218,11 @@ def step(w,d,busy):
             goals={(x,y) for x in range(a['x']-6,a['x']+7) for y in range(a['y']-6,a['y']+7)
                    if abs(x-a['x'])+abs(y-a['y'])<=7 and W.walkable(w,x,y)}
         path=land.route(w,p,goals)
-        if path and path[1]:
+        if not path:
+            z.pop('hunt',None)
+            busy.discard(p['id'])
+            return
+        if path[1]:
             stride=max(1+int('识踪' in p.get('beastLore',[]))+E.rank(z,p,'风'),E.rank(z,p,'雷')*3)
             p['x'],p['y']=path[1][min(len(path[1]),stride)-1]
         ready=False
@@ -258,9 +264,9 @@ def step(w,d,busy):
         if a.get('species') and z.get('lesson'):
             candidates=[q for q in party if q.get('pathElement') in (None,a['id'][0])]
             if candidates:p=r.choice(candidates)
-        if z.get('sealHunt') and a['id'] in spirits.values():
+        if (z.get('sealHunt') or (not z.get('shareHunt') and r.random()<(.35 if z.get('lesson') else .08))) and a['id'] in spirits.values():
             I.seal(w,a['id'])
-        elif z.get('shareHunt') and len(party)>1 and len(keys:=I.held(w,a['id']))>1:
+        elif (z.get('shareHunt') or p.get('gifts',{}).get('共情',0)>p.get('gifts',{}).get('野心',0)) and len(party)>1 and len(keys:=I.held(w,a['id']))>1:
             other=next(q for q in party if q!=p)
             transfer(w,a['id'],p,keys[::2])
             transfer(w,a['id'],other,keys[1::2])

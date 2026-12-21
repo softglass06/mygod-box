@@ -452,3 +452,17 @@ textarea.text-input{resize:vertical;min-height:74px;line-height:1.6}
 .edictRow{display:flex;gap:6px;padding:3px 3px 7px;border-bottom:1px solid #b3975e55}
 .edictRow button{flex:1;padding:8px 0;background:#263a3a;color:#ffdc95;border:1px solid #9e885a66;cursor:pointer;border-radius:6px}
 .edictRow button:hover{background:#385755}
+
+.custom {margin:14px auto;max-width:780px;color:#dac18f}
+.custom summary,#ctxmenu summary {cursor:pointer;list-style:none}
+.custom summary {padding:10px;text-align:center}
+#ctxmenu details[open] summary {color:var(--gold);background:#e8c88a14}
+#ctxmenu details[open] small {color:var(--gold)}
+#ctxmenu .ctx-btn {width:100%;box-sizing:border-box}
+#ctxmenu details button {padding-left:20px}
+.feelings {display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:12px}
+.realm {grid-template-columns:repeat(3,1fr)}
+
+.bio-tabs {display:flex;gap:4px;margin:14px 0;border-bottom:1px solid #e8c88a26}
+.bio-tabs button {flex:1;padding:9px 0;background:none;color:#abb9c5;border:0;border-bottom:2px solid transparent;cursor:pointer}
+.bio-tabs button:hover,.bio-tabs button[aria-pressed=true] {color:var(--gold);border-color:currentColor}
