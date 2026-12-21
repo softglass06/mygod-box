@@ -119,6 +119,17 @@ def step(w,d,busy):
     if w.get('danger'):return
     if not people:return
     adults=[p for p in people if W.age_years(w,p)>=16 and not W.is_sick(w,p) and p['id']!=(w.get('visit') or {}).get('id') and p.get('madUntil',0)<=d]
+    for c in z.get('clans',{}).values():
+        if not c.get('war') or c.get('relations',{}).get('initiator')!='人族':continue
+        p=next((q for q in adults if q['id']==c['enemy']),None)
+        if not p or p['id'] in busy:continue
+        busy.add(p['id'])
+        p.update(state='idle',task=None,tx=None,ty=None,speech=dict(kind='出征',text='向交战地进发！',until=d+1))
+        x,y=map(round,c['relations'].get('front',c['home']))
+        if abs(p['x']-x)+abs(p['y']-y)>2:
+            goals={(i,j) for i in range(x-2,x+3) for j in range(y-2,y+3) if abs(i-x)+abs(j-y)<=2 and W.walkable(w,i,j)}
+            route=land.route(w,p,goals) if goals else None
+            if route and route[1]:p['x'],p['y']=route[1][0]
     spirits=z['spirits']
     if d%10==0:
         for owner in people:
@@ -170,7 +181,7 @@ def step(w,d,busy):
     free=[p for p in adults if p['id'] not in busy and p['state']!='pray']
     if not hunt and d%24==0 and free and w['stockpile']>12:
         choices=[a for a in animals if a['id'] not in spirits.values() or (d>=180 and len(free)>=2)]
-        choices=[a for a in choices if not beastfolk.protected(z,a,d) and a['id'] not in z['raiders'] and (not a.get('flying') or z['bows']) and any(E.distance(p,a)<=24 for p in free)]
+        choices=[a for a in choices if not beastfolk.protected(z,a,d) and a['id'] not in z['raiders'] and (not a.get('flying') or z['bows']) and any(E.distance(p,a)<=(5 if a.get('pack') else 24) for p in free)]
         if z['meat']>=max(12,len(people)*3) and z['herd']>=2:
             choices=[a for a in choices if a.get('species') and d%120==0]
         if not choices:return

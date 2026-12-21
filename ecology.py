@@ -175,7 +175,8 @@ def learn(w,beasts,d):
         if not choice:continue
         clan['arts'].append(choice)
         msg=elder['species']+'一族由'+elder['kind']+'领悟了「'+TRADITIONS[choice]+'」，开始传授同族。'
-        W.add_notice(w,'history',msg)
+        W.add_notice(w,'兽史',msg)
+        w.setdefault('archive',[]).append(dict(w['notices'][-1]))
 
 def arts(z,a):
     return set(z.get('clans',{}).get(a['pack'],{}).get('arts',[]))

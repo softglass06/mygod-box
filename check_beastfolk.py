@@ -20,8 +20,16 @@ def run(browser,srv):
         w=srv.game.world
         w['speed']=0
         for i in range(135):world.advance_day(w)
+        import chronicles
+        z=w['wild']
+        c=next(c for c in z['clans'].values() if c.get('name'))
+        e=chronicles.remember(w,c,w['people'][0],'抢粮','村民取走四份肉。','为村人救荒。','来客强夺粮食。',-1,-2)
+        for d in range(360,1801,60):chronicles.retell(w,c,d,w['people'][1:],z['animals'])
         srv.game.rev+=1
     page.wait_for_function("S.day>=135")
+    while page.locator('[data-act=dismissEvent]').count():
+        click('dismissEvent')
+        page.wait_for_timeout(250)
     shot(page,'42-beastfolk')
     click('moreWorld')
     click('packs')
@@ -32,6 +40,10 @@ def run(browser,srv):
     click('archive')
     page.wait_for_selector('.them')
     assert '开智' in page.locator('.modal').inner_text()
+    page.locator('.records>summary').click()
+    page.locator('.parallel summary').first.click()
+    assert '兽族传述' in page.locator('.parallel').first.inner_text()
+    shot(page,'44-accounts')
     assert not errors,errors
     print('PASS beastfolk')
     page.close()

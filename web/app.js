@@ -2048,13 +2048,24 @@ Object.assign(ACTIONS,{
   async archive(){
     if(S.speed)applyState(await post('speed',{value:0}));
     const r=await post('archive');
+    const records=(r.accounts||[]).slice().reverse();
+    const tales=records.map(e=>{
+      if(!e.versions)return '<p class="them">第 '+e.day+' 日 · '+esc(e.text)+'</p>';
+      const side=(key,label)=>{
+        const chain=e.versions[key];
+        return '<section><b>'+label+'</b>'+chain.map((v,i)=>'<p><small>'+(i?'第 '+v.day+' 日':'初记')+'</small><br>'+esc(v.text)+'</p>').join('')+'</section>'
+      };
+      const changed=Object.values(e.versions).some(v=>v.length>1);
+      return '<details class="council parallel"><summary>第 '+e.day+' 日　'+esc(e.kind)+' · '+esc(e.clan)+(changed?'　✦ 异文':'')+'</summary><p>神明所见　'+esc(e.fact)+'</p><div>'+side('human','河湾记载')+side('beast','兽族传述')+'</div></details>'
+    }).join('');
+    const compare=records.length?'<details class="records"><summary>'+(S.visit?'河湾口传':'两族对读')+' · '+records.length+'</summary>'+tales+'</details>':'';
     const items=r.items.reverse(), heroes=items.filter(n=>n.kind==='人物');
     const rows=heroes.map(n=>{
       const p=citizen(n.pid);
       return '<article class="missive"><small>第 '+n.day+' 日 · '+esc(n.name||p?.name||'佚名')+'</small><p>'+esc(n.text)+'</p>'+(!p?.alive?'已故':p.watched?'已注视':'<button class="mini-btn gold" data-act="observe" data-id="'+escAttr(n.pid)+'">静默注视</button>')+'</article>'
     });
     const log=items.filter(n=>n.kind!=='人物').map(n=>'<div class="them"><small>第 '+n.day+' 日 · '+(n.kind==='history'?'史书':n.kind==='faith'?'讲章':'实录')+'</small>'+esc(n.text)+'</div>');
-    panel('河湾纪事',(rows.length?'<details open><summary>人物志 · '+rows.length+'</summary>'+rows.join('')+'</details>':'')+log.join('')||'尚无记载','第 '+S.day+' 日 · 已暂停 · 关闭后点倍率继续');
+    panel('河湾纪事',compare+(rows.length?'<details open><summary>人物志 · '+rows.length+'</summary>'+rows.join('')+'</details>':'')+log.join('')||'尚无记载','第 '+S.day+' 日 · 已暂停 · 关闭后点倍率继续');
   },
   async journal(el){
     pauseWorld();
@@ -2399,7 +2410,7 @@ function drawFauna(g,r){
     g.save();g.translate(x*T+16,y*T+17);g.rotate(angle);r(-2,-21,4,23,'#80552b');r(-10,-23,20,5,'#dae1ed');g.restore()
  }
  for(const c of Object.values(z.clans||{})){
-   if(!c.home||!z.animals.some(a=>a.id===c.chief))continue;
+   if(S.visit||!c.home||!z.animals.some(a=>a.id===c.chief))continue;
    g.save();g.translate(c.home[0]*T,c.home[1]*T);
    const hue=c.war?'#ff785f':c.trust>=2?'#8de3cd':'#f2ce83';
    r(-2,20,36,8,'#17283166');r(4,9,23,16,'#684939');r(11,14,8,11,'#302c32');
@@ -2418,7 +2429,7 @@ function drawFauna(g,r){
     g.strokeStyle=color;g.lineWidth=2;g.beginPath();g.ellipse(15,25,17,7,0,0,Math.PI*2);g.stroke();
     if(z.clans?.[a.pack]?.arts.length){r(14,-12,3,9,color);r(11,-9,9,3,color)}
   }
-  if(a.mind&&z.clans?.[a.pack]?.chief===a.id){
+  if(!S.visit&&a.mind&&z.clans?.[a.pack]?.chief===a.id){
     g.save();g.font='bold 12px sans-serif';g.textAlign='center';g.lineWidth=3;
     g.strokeStyle='#182520';g.fillStyle='#ffe3a2';
     const y=a.flying?-36:-18;
@@ -2514,12 +2525,17 @@ Object.assign(ACTIONS,{
    const records=Object.entries(clans).filter(([,c])=>c.name).sort((a,b)=>Number(!!b[1].war)-Number(!!a[1].war)).map(([id,c])=>{
      const kin=z.animals.filter(a=>a.pack===id), chief=kin.find(a=>a.id===c.chief), m=chief?.mind;
      const state=!kin.length?'消亡':c.war?'交战':c.peace>S.day?'休战':c.policy;
+     const rel=c.relations, clamp=n=>Math.max(-10,Math.min(10,n));
+     const ties=!rel?.known?'未相遇 · 双方尚不知晓彼此':(rel.first?'第 '+rel.first+' 日初遇':'往来始于旧历')+
+       '　河湾对本部 '+clamp(rel.human+rel.humanBias)+'　本部对河湾 '+clamp(c.trust+rel.beastBias)+
+       '<br>传述影响　河湾 '+rel.humanBias+' · 本部 '+rel.beastBias+'　通使 '+rel.envoys+' 次'+
+       (c.war?'　'+esc(rel.initiator||'兽族')+'先宣战':c.peace>S.day?'　休战至第 '+c.peace+' 日':rel.pact>S.day?'　盟约至第 '+rel.pact+' 日':'');
      const portrait=m?['好奇','亲和','勇气'].map((t,i)=>t+' '+m.born[i]+' → '+m.traits[i]).join('　'):'';
      const history=c.memory.slice().reverse().map(([d,t])=>'<p>第 '+d+' 日　'+esc(t)+'</p>').join('');
      return '<details class="council" '+(c.war?'open':'')+'><summary>'+esc(c.name)+'　'+esc(c.path)+' · '+esc(state)+'　'+kin.length+' 只</summary>'+
        '<p>族地 ('+c.home.join(', ')+')　'+['营地','粮仓','议事厅','传习所'][c.level]+'　储肉 '+c.stores+'　木材 '+c.timber+'</p>'+
        '<p>开智 '+kin.filter(a=>a.mind).length+' 位　主持者 '+esc(m?.name||'暂缺')+'　'+portrait+'</p>'+
-       '<p>人族关系 '+c.trust+'　'+['尚未通言','手势往来','能互致问候'][c.words]+'　成交 '+c.deals+' 次　'+(c.craft?'已学储粮':'')+'</p>'+
+       '<p>'+ties+'</p><p>'+['尚未通言','手势往来','能互致问候'][c.words]+'　成交 '+c.deals+' 次　'+(c.craft?'已学储粮':'')+'</p>'+
        '<p>'+esc(c.reason)+'</p>'+history+'</details>'
    });
    const rows=Object.entries(info).map(([k,v])=>{

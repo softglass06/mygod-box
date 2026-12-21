@@ -441,3 +441,10 @@ textarea.text-input{resize:vertical;min-height:74px;line-height:1.6}
 .council summary{color:#e9ce98;cursor:pointer;padding:5px}
 .council[open]{background:#16313675;padding:12px}
 .council p{line-height:1.6;font-size:13px;color:#c1d5cb}
+
+.records>summary{cursor:pointer;color:#f3cf88;padding:12px 0}
+.parallel>div{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+.parallel section{border-top:2px solid #709f99;padding-top:9px}
+.parallel section+section{border-color:#c69a61}
+.parallel section b{color:#f3dfbd}
+.parallel small{color:#b5a384}
