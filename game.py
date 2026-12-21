@@ -1,0 +1,528 @@
+"""《神说》像素沙盒 · 会话与调度。"""
+import json
+import os
+import secrets
+import shutil
+import threading
+import time
+from pathlib import Path
+
+import ai
+import re
+import mortal
+import land
+from copy import deepcopy
+import intent
+import world
+from intent import Reject
+
+SPEED_RATE = {0: 0.0, 1: 2.0, 3: 6.0, 10: 20.0}
+VISIT_DAY_SECONDS = 120
+
+def day_rate(speed, visiting):
+    return speed / VISIT_DAY_SECONDS if visiting else SPEED_RATE.get(speed, 0.0)
+
+FIELD_LABEL = {'person': '对象', 'target': '爱上', 'layer': '层次', 'ability': '才能', 'place': '位置', 'message': '梦话'}
+
+
+class Game:
+    def __init__(self, data_dir):
+        self.data_dir = Path(data_dir)
+        self.data_dir.mkdir(parents=True, exist_ok=True)
+        self.world_path = self.data_dir / 'world.json'
+        self.ai = ai.AI(str(self.data_dir / 'config.json'))
+        self.lock = threading.RLock()
+        self.world = None
+        self.rev = 0
+        self.pending = None
+        self._acc = 0.0
+        self._dirty = False
+        self._last_save = time.monotonic()
+        self._stop = threading.Event()
+        self._load()
+        self._tick_thread = threading.Thread(target=self._tick_loop, daemon=True)
+        self._tick_thread.start()
+        self._thought_thread = threading.Thread(target=self._thought_loop, daemon=True)
+        self._thought_thread.start()
+
+    def close(self):
+        self._stop.set()
+        with self.lock:
+            if self.world:
+                self._save()
+
+    # ------------------------------------------------------------------ 存档
+    def _load(self):
+        if not self.world_path.is_file():
+            return
+        try:
+            with open(self.world_path, 'r', encoding='utf-8') as f:
+                data = json.load(f)
+            w = data.get('world')
+            if isinstance(w, dict) and w.get('people') and w.get('map'):
+                if w.get('saveVersion')!=51:
+                    backup=self.world_path.with_name('world.before-0.5.1.json')
+                    if not backup.exists():
+                        shutil.copyfile(self.world_path,backup)
+                self.world = world.upgrade(w)
+                self.rev = int(data.get('rev', 0))
+        except Exception:
+            self.world = None
+
+    def _save(self):
+        if not self.world:
+            return
+        self.world['saveVersion']=51
+        tmp = self.world_path.with_suffix('.tmp')
+        with open(tmp, 'w', encoding='utf-8') as f:
+            json.dump({'world': self.world, 'rev': self.rev}, f, ensure_ascii=False)
+        os.replace(tmp, self.world_path)
+        self._last_save = time.monotonic()
+        self._dirty = False
+
+    # ------------------------------------------------------------------ 后台
+    def _tick_loop(self):
+        last = time.monotonic()
+        while not self._stop.is_set():
+            time.sleep(0.05)
+            now = time.monotonic()
+            dt = min(0.5, now - last)
+            last = now
+            with self.lock:
+                if self._stop.is_set():
+                    return
+                if not self.world or self.pending:
+                    continue
+                speed = self.world.get('speed', 0)
+                rate = day_rate(speed, bool(self.world.get('visit')))
+                if rate <= 0:
+                    if self._dirty and now - self._last_save > 2.5:
+                        self._save()
+                    continue
+                self._acc += rate * dt
+                days = int(self._acc)
+                if days > 0:
+                    self._acc -= days
+                    days = min(days, 30)
+                    for _ in range(days):
+                        world.advance_day(self.world)
+                    self.rev += 1
+                    self._dirty = True
+                if self._dirty and now - self._last_save > 2.5:
+                    self._save()
+
+    def _thought_loop(self):
+        while not self._stop.is_set():
+            time.sleep(0.35)
+            task = None
+            with self.lock:
+                if self.world and not self.pending:
+                    for p in self.world['people']:
+                        if p['alive'] and p['watched'] and p.get('thought_pending'):
+                            hint = p['thought_pending']
+                            p['thought_pending'] = ''
+                            task = (p['id'], hint)
+                            break
+            if not task:
+                continue
+            pid, hint = task
+            try:
+                self._generate_thought(pid, hint)
+            except Exception:
+                pass
+
+    def _thought_context(self, pid, hint=''):
+        w = self.world
+        p = world.by_id(w, pid)
+        if not p:
+            return None, None
+        ctx = world.context_for_ai(w)
+        me = next((x for x in ctx['people'] if x['name'] == p['name']), None)
+        if not me:
+            return None, None
+        payload = {'当前人物': me, '此刻的引子': hint or '这些日子',
+                   '今日': {'神历': w['year'], '在营人数': len(world.alive_people(w)),
+                            '存粮': round(w['stockpile'], 1), '是否有祭坛': bool(w['altars'])}}
+        return payload, p['name']
+
+    def _generate_thought(self, pid, hint=''):
+        with self.lock:
+            origin=self.world
+            if not origin:return None
+            epoch=(world.by_id(origin,pid) or {}).get('mindRev',0)
+            ctx, name = self._thought_context(pid, hint)
+        if ctx is None:
+            return None
+        obj = None
+        src = 'local'
+        if self.ai.configured():
+            obj = self.ai.monologue(ctx)
+            if isinstance(obj, dict) and isinstance(obj.get('thought'), str) and obj['thought'].strip():
+                src = 'ai'
+            else:
+                obj = None
+        if obj is None:
+            with self.lock:
+                w = self.world
+                p = world.by_id(w, pid) if w else None
+                if not p:
+                    return None
+                obj = world.local_thought(w, p)
+                src = 'local'
+        mood = str(obj.get('mood') or '').strip()[:8]
+        thought = str(obj.get('thought') or '').strip()[:220]
+        if not thought:
+            return None
+        with self.lock:
+            w = self.world
+            p = world.by_id(w, pid) if w else None
+            if not w or not p or w is not origin or epoch!=p.get('mindRev',0):
+                return None
+            p['thought'] = thought
+            p['thought_src'] = src
+            p['thought_day'] = w['day']
+            if mood:
+                p['mood'] = mood
+            self.rev += 1
+            self._dirty = True
+        return {'mood': mood, 'thought': thought, 'src': src}
+
+    # ------------------------------------------------------------------ 状态
+    def state(self):
+        with self.lock:
+            base = {'ai': self.ai.status(), 'rev': self.rev}
+            if not self.world:
+                return dict(base, started=False)
+            snap = world.snapshot(self.world)
+            snap['land']=land.view(self.world)
+            return dict(base, started=True, **snap)
+
+    # ------------------------------------------------------------------ 对外动作
+    def handle(self, action, body):
+        if action=='probe':
+            if not self.ai.configured(): raise Reject('请填写密钥并启用 AI。')
+            result=self.ai.chat_json('仅返回 JSON 对象 {"ok":true}',{'ping':1},max_tokens=128,timeout=15)
+            ok=isinstance(result,dict) and result.get('ok') is True
+            return {'ok':ok,'message':'连接成功，模型已返回有效 JSON。' if ok else self.ai.last_error or '接口已响应，但测试格式不正确。','ai':self.ai.status()}
+        with self.lock:
+            if action=='land':
+                w=self._require()
+                if self.pending or w.get('visit'):raise Reject('请先结束神谕或返回俯瞰。')
+                if body.get('op')=='release':
+                    p=world.by_id(w,body.get('id'))
+                    if not p or not p.get('twists'):raise Reject('没有生效的扭曲。')
+                    world.release_twist(w,p)
+                    w.pop('undo',None)
+                else:land.handle(w,body)
+                self.rev+=1
+                self._save()
+                return self.state()
+            if action=='silence':
+                w=self._require()
+                if 'all' in body:
+                    w['silent']=bool(body['all'])
+                    if w['silent']:
+                        for pr,p in list(world._open_prayer_records(w)):
+                            world.dismiss(w,p,pr)
+                else:
+                    pair=next(((pr,p) for pr,p in world._open_prayer_records(w) if str(pr['id'])==str(body.get('id'))),None)
+                    if not pair: raise Reject('这份祈祷已经结束。')
+                    world.dismiss(w,pair[1],pair[0])
+                self.rev+=1
+                self._save()
+                return self.state()
+            if action in ('archive','enter','leave','walk','talk','journal'):
+                return mortal.handle(self,action,body)
+            if self.world and self.world.get('visit') and action in ('intent','decree','watch','monologue'):
+                raise Reject('请先返回俯瞰。')
+            if action == 'start':
+                return self.start(body)
+            if action == 'reset':
+                return self.reset()
+            if action == 'speed':
+                return self.set_speed(body)
+            if action == 'config':
+                self.ai.configure(body)
+                return {'ok': True, 'ai': self.ai.status()}
+            if action == 'decree':
+                return self.decree(body)
+            if action == 'intent':
+                return self.submit_intent(body)
+            if action == 'answer':
+                return self.answer(body)
+            if action == 'confirm':
+                return self.confirm(body)
+            if action == 'cancel':
+                return self.cancel(body)
+            if action == 'watch':
+                return self.watch(body)
+            if action == 'monologue':
+                return self.monologue(body)
+            raise Reject('没有此操作。')
+
+    def start(self, body):
+        mode = body.get('mode')
+        if mode not in ('free', 'faith'):
+            raise Reject('需要先选择超脱或入世。')
+        names = body.get('names')
+        if not isinstance(names, list):
+            names = list('abcd')
+        names = [str(n)[:12] for n in names[:4]]
+        names += ['']*(4-len(names))
+        w = world.create_world(secrets.randbits(32), mode, names)
+        mortal.begin(w,body)
+        self._acc = 0.0
+        self.world = w
+        self.pending = None
+        self.rev = 1
+        self._dirty = False
+        self._save()
+        return self.state()
+
+    def reset(self):
+        self.world = None
+        self.pending = None
+        self.rev = 0
+        try:
+            if self.world_path.exists():
+                self.world_path.unlink()
+        except OSError:
+            pass
+        return self.state()
+
+    def set_speed(self, body):
+        w = self._require()
+        value = body.get('value')
+        if type(value) is not int or value not in SPEED_RATE:
+            raise Reject('无效的时间流速。')
+        if value and self.pending:self.pending=None
+        w['speed'] = value
+        self.rev+=1
+        self._dirty = True
+        return self.state()
+
+    def _require(self):
+        if not self.world:
+            raise Reject('先让世界开始。')
+        return self.world
+
+    def watch(self, body):
+        w = self._require()
+        p = world.by_id(w, body.get('id'))
+        if not p:
+            raise Reject('没有找到这个人。')
+        p['watched'] = not p['watched']
+        if p['watched']:
+            world.mark_thought(p, '被造物者第一次注视')
+        else:
+            p['thought_pending'] = ''
+        self.rev += 1
+        self._dirty = True
+        return self.state()
+
+    def monologue(self, body):
+        w = self._require()
+        p = world.by_id(w, body.get('id'))
+        if not p:
+            raise Reject('没有找到这个人。')
+        if not p['alive']:
+            raise Reject('亡者已不会再有新的心语。')
+        if not p['watched']:
+            raise Reject('先关注TA，才能听见TA的心语。')
+        hint = '聆听心声'
+        with self.lock:
+            ctx, _ = self._thought_context(p['id'], hint)
+        if ctx is None:
+            raise Reject('此刻听不清TA的心声。')
+        obj = None
+        src = 'local'
+        if self.ai.configured():
+            obj = self.ai.monologue(ctx)
+            if isinstance(obj, dict) and isinstance(obj.get('thought'), str) and obj['thought'].strip():
+                src = 'ai'
+            else:
+                obj = None
+        if obj is None:
+            obj = world.local_thought(w, p)
+            src = 'local'
+        thought = str(obj.get('thought') or '').strip()[:220]
+        if not thought:
+            raise Reject('没有听清TA的心声。')
+        p['thought'] = thought
+        p['thought_src'] = src
+        p['thought_day'] = w['day']
+        mood = str(obj.get('mood') or '').strip()[:8]
+        if mood:
+            p['mood'] = mood
+        self.rev += 1
+        self._dirty = True
+        return self.state()
+
+    # ------------------------------------------------------------------ 神谕
+    def _ai_context(self, w):
+        ctx = world.context_for_ai(w)
+        return {
+            '人物名单': [{'name': p['name'], 'alive': p['alive'], 'age': p['age'],
+                      'partner': p['partner'], 'trait': p['trait']} for p in ctx['people']],
+            '可选层次': world.LAYERS,
+            '可选才能': world.ABILITIES,
+            '可选位置': world.PLACES,
+            '可选天灾': world.DISASTERS,
+            '可选改地方式': world.SHAPES,
+            '已发明': [x['name'] for x in w.get('steam', {}).get('inventions', [])],
+            '已有祭坛': len(w['altars']),
+            '存粮': round(w['stockpile'], 1),
+            '信仰值': round(w['faith_pool'], 1) if w['mode'] == 'faith' else '无穷',
+        }
+
+    def decree(self, body):
+        w = self._require()
+        text = intent.clean_text(body.get('text'))
+        parts=[s.strip() for s in re.split(r'[；;]|[，,]?(?:然后|再让|同时让)(?=.)',text) if s.strip()]
+        parts=[parts[0]]+[('让'+s if '爱上' in s and not s.startswith('让') else s) for s in parts[1:]] if parts else []
+        if not 1<=len(parts)<=3 or re.search('除非|每当|直到|如果|天后|年后|日后',text):
+            return {'status':'reply','text':'暂支持一至三道即时神谕，用分号分开。长期条件和延时尚未开放。','source':'本地'}
+        group=[self.parse_one(w,s) for s in parts]
+        for item,src in group:
+            if item.get('action')=='unknown':
+                return {'status':'reply','text':item.get('note') or intent.HINTS,'source':src}
+        parsed,source=group[0]
+        token=secrets.token_urlsafe(12)
+        pending={'token':token,'intent':parsed,'source':' + '.join(dict.fromkeys(x[1] for x in group)),
+                 'group':[x[0] for x in group],'words':text,'notes':[],'created':time.monotonic()}
+        self.pending=pending
+        try:
+            return self._advance(pending)
+        except Reject as exc:
+            self.pending=None
+            return {'status':'reply','text':str(exc),'source':source}
+
+    def parse_one(self,w,text):
+        source = '本地'
+        parsed = None
+        if self.ai.configured():
+            obj = self.ai.interpret(text, self._ai_context(w))
+            if isinstance(obj, dict):
+                act = str(obj.get('action') or '').strip()
+                if act == 'unknown' or act in intent.ACTIONS:
+                    parsed = intent.normalize(w, obj)
+                    source = 'AI'
+        if parsed is None:
+            parsed = intent.normalize(w, intent.local_parse(w, text))
+            source = '本地'
+        return parsed,source
+
+    def submit_intent(self, body):
+        w = self._require()
+        raw = body.get('intent')
+        parsed = intent.normalize(w, raw)
+        if parsed.get('action') == 'unknown':
+            raise Reject(parsed.get('note') or intent.HINTS)
+        token = secrets.token_urlsafe(12)
+        pending = {'token': token, 'intent': parsed, 'source': '手势', 'words': None, 'notes': [],
+                   'question': None, 'preview': None, 'created': time.monotonic()}
+        self.pending = pending
+        try:
+            return self._advance(pending)
+        except Reject as exc:
+            self.pending = None
+            return {'status': 'reply', 'text': str(exc), 'source': '手势'}
+
+    def batch(self,w,p):
+        group=p.get('group',[p['intent']])
+        views=[]
+        for i,item in enumerate(group):
+            kind,v=intent.step(w,item)
+            if kind=='question':
+                p['intent']=item
+                if len(group)>1: v['title']=f'第{i+1}道 · '+v['title']
+                return kind,v
+            views.append(v)
+        subjects=[item['person'] for item in group if item['action']=='twist_love']
+        if len(set(subjects))!=len(subjects):
+            raise Reject('同一人只能保留一道扭曲，请分开落言。')
+        first=views[0]
+        if len(group)>1:
+            if any(x['action'] not in ('twist_love','bless','rain','harvest','dream') for x in group):
+                raise Reject('复合神谕支持扭曲、赐福、托梦、甘霖和丰收。其他权柄请单独施展。')
+            cost=sum(x['cost'] for x in views)
+            ok=all(x['can_confirm'] for x in views) and (w['mode']=='free' or cost<=w['faith_pool'])
+            first=dict(first,title='复合神谕 · 依次生效',understanding=p['words'],
+                       lines=[x['understanding']+' '+ ' '.join(x['lines']) for x in views],
+                       limits='一并确认。对同一人的多次扭曲，以最后一道决定后续选择。',
+                       cost=cost,can_confirm=ok,reason='' if ok else '信仰不足或条件不满足')
+        return 'preview',first
+
+    def _advance(self, pending):
+        w = self._require()
+        kind,payload=self.batch(w,pending)
+        if kind=='question' and len(pending['notes'])>=3:
+            self.pending=None
+            return {'status':'reply','text':'仍有细节不明确，请拆开落言或写明对象与层次。','source':pending['source']}
+        if kind == 'question':
+            pending['question'] = payload
+            pending['preview'] = None
+            return {'status': 'question', 'token': pending['token'], 'question': payload,
+                    'source': pending['source'], 'notes': pending['notes']}
+        pending['question'] = None
+        pending['preview'] = payload
+        return {'status': 'preview', 'token': pending['token'], 'preview': payload,
+                'source': pending['source'], 'notes': pending['notes']}
+
+    def _check_pending(self, body):
+        p = self.pending
+        if not p or body.get('token') != p['token']:
+            raise Reject('这段推敲已经过期，请重新落言。')
+        if time.monotonic() - p['created'] > 900:
+            self.pending = None
+            raise Reject('神谕在风中散了太久，请重新落言。')
+        return p
+
+    def answer(self, body):
+        w = self._require()
+        p = self._check_pending(body)
+        q = p.get('question')
+        if not q:
+            raise Reject('现在没有需要回答的问题。')
+        if body.get('field') != q['field']:
+            raise Reject('问题已变化，请重新查看。')
+        field = q['field']
+        value = body.get('value', body.get('answer'))
+        intent.apply_answer(w, p['intent'], field, value)
+        p['notes'].append(f"{FIELD_LABEL.get(field, '补充')}：{intent.answer_label(w, field, p['intent'][field])}")
+        return self._advance(p)
+
+    def confirm(self, body):
+        w = self._require()
+        p = self._check_pending(body)
+        if not p.get('preview'):
+            raise Reject('还有问题没有回答，不能执行。')
+        # 以当前世界状态重新校验一次（时间可能已走过，状态可能变化）
+        kind, preview = self.batch(w,p)
+        if kind != 'preview':
+            return self._advance(p)
+        if not preview['can_confirm']:
+            raise Reject(preview['reason'] or '条件不足，不能落言。')
+        w.pop('undo',None)
+        if p['intent']['action'] in ('terraform','disaster'):
+            w['undo']=deepcopy(w)
+            w['speed']=0
+        if w['mode'] == 'faith':
+            w['faith_pool'] = max(0.0, round(w['faith_pool'] - preview['cost'], 1))
+        for item in p.get('group',[p['intent']]):
+            world.apply_action(w,item)
+            if item['action']=='twist_love':
+                a=world.by_id(w,item['person'])
+                if a.get('choice') and a['watched'] and self.ai.configured():
+                    mortal.plan(self,a)
+        self.pending = None
+        self.rev += 1
+        self._save()
+        return self.state()
+
+    def cancel(self, body):
+        if self.pending and body.get('token') == self.pending['token']:
+            self.pending = None
+        elif body.get('token') is None:
+            self.pending = None
+        return {'ok': True}

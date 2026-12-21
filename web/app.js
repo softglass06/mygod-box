@@ -1,0 +1,2062 @@
+'use strict';
+
+/* ==========================================================================
+   《神说》像素沙盒 · 前端
+   ========================================================================== */
+const $ = (s, r = document) => r.querySelector(s);
+const T = 32, MW = 80, MH = 48, CW = 1280, CH = 768;
+const CAMP = [21, 12];
+const LAYERS = ['情感','意志', '认知', '记忆', '因果', '概念'];
+const LAYER_DESC = {
+  '意志':'强制离开原伴侣并趋向目标。',
+  '情感': '让心先于意志动起来。本人清楚知道，是你改了这份爱。',
+  '认知': '本人确信自己从始至终爱的就是对方，会重新解释过往。',
+  '记忆': '过去的爱情记忆里，同行的人都换成了对方。',
+  '因果': '从今往后，无论怎么绕路，都会与对方重逢。',
+  '概念': '对本人而言，“爱”这个字只指向对方，其余牵念都淡去。',
+};
+const ABILITIES = ['长寿', '丰产', '医术', '先知', '通感', '金石手'];
+const ABILITY_DESC = {
+  '长寿': '寿数延长二十余载。',
+  '丰产': '每次采集带回的粮食近乎翻倍。',
+  '医术': '营地少受意外与病痛侵扰，染病的人也能被治愈。',
+  '先知': '能隐约看见命运的纹路：蒸汽灵感积累更快，营地信仰更凝聚。',
+  '通感': '能感到旁人的悲喜：营地信仰更凝聚，人心更安稳。',
+  '金石手': '敲打金石时如有神助：蒸汽造物的灵感积累更快。',
+  '灵视': '在长久的祈祷中睁开眼，看见了常人看不见的东西。（自悟）',
+  '巧手': '摸索久了，手里自然有分寸：采集更多，也更懂机械。（自悟）',
+  '静心': '失去过、也熬过来的人：营地少受意外与瘟疫侵扰。（自悟）',
+};
+const COSTS = { twist_love: 15, resurrect: 30, build_altar: 10, bless: 8, dream: 3, harvest: 12, rain: 10 };
+const COST_DISASTER = { '洪水': 25, '旱灾': 18, '瘟疫': 28 };
+const COST_SHAPE = { '拔山': 20, '引水成湖': 15, '育林': 8 };
+const DISASTERS = ['洪水', '旱灾', '瘟疫'];
+const DISASTER_DESC = {
+  '洪水': '河水漫过河岸：冲走大半存粮，可能有人被卷走；约 12 日内采集减半。',
+  '旱灾': '毒日头晒裂田土：立刻折损 25 份存粮；约 18 日内采集减半。',
+  '瘟疫': '寒热在营地蔓延：数人染病卧床，需要医治或祈祷；约 20 日。',
+};
+const SHAPES = ['拔山', '引水成湖', '育林'];
+const SHAPE_DESC = {
+  '拔山': '在目标处拔起 3×3 的山峦，永久改变地形；山不可通行。',
+  '引水成湖': '让 3×3 的大地陷成湖水；水不可通行。',
+  '育林': '让 3×3 的荒地长成树林；林不可通行，但可采集。',
+};
+const DEFAULT_NAMES = ['a', 'b', 'c', 'd'];
+const NAME_HINTS = [
+  '沉稳的木匠，惜字如金，却把身边人记在心里。和b相依为命。',
+  '温婉的草医，总把最好的留给身边人。a的伴侣。',
+  '寡言的猎人，认准的事十年不改。心里装着b。',
+  '倔强的抄书人，只信亲眼所见。和a从小认识。',
+];
+
+const C = {
+  grass: '#2b4638', grass2: '#31513f', grass3: '#3d634d',
+  water: '#173650', water2: '#24577c', water3: '#3b7aa3',
+  sand: '#6a5b43', sand2: '#7c6b4f', sandDark: '#584b38',
+  camp: '#463b2f', camp2: '#54463a', camp3: '#3a3128',
+  tree: '#193227', tree2: '#244a39', treeHi: '#356853', trunk: '#3a2b20',
+  field: '#4d4a2c', field2: '#6a6437', crop: '#8aa45c',
+  hutWall: '#5b4634', hutRoof: '#7d4a38', hutRoof2: '#935a44', window: '#e8c88a',
+  stone: '#7a8794', stoneDark: '#596470', stoneLight: '#a9b6c2', gold: '#e8c88a',
+  skin: '#e3b68d', skin2: '#c9956d',
+};
+
+let S = null;
+let pos = {};
+let selectedId = null;
+let twistPick = null;
+let pendingTwist = null, pendingAbility = null, pendingDream = null;
+let pendingShape = null, pendingDisaster = null;
+let pausingWorld = false, prayerSpeed=0;
+let currentPreview = null, currentToken = null, pendingFlow = null, modalKind = null;
+let entryOpen = false, entryStep = 1, entryMode = null;
+let seenNotice = 0, noticeInit = false;
+let ctxInfo = null;
+let hoverId = null;
+let polling = false;
+let cardCache = { id: null, html: '' };
+let hudCache = '';
+let rafStarted = false;
+let lastFrameT = performance.now();
+
+/* ------------------------------------------------------------------ 工具 */
+function esc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+}
+function escAttr(s) {
+  return esc(s).replace(/'/g, '&#39;');
+}
+function toast(text) {
+  const root = $('#toastRoot');
+  const el = document.createElement('div');
+  el.className = 'toast';
+  el.textContent = text;
+  root.appendChild(el);
+  setTimeout(() => el.remove(), 2600);
+  while (root.children.length > 3) root.removeChild(root.firstChild);
+}
+
+async function post(action, body = {}) {
+  let res;
+  try {
+    res = await fetch('/api/' + action, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body || {}),
+    });
+  } catch (e) {
+    toast('本地服务没有回应，请确认程序还在运行。');
+    throw e;
+  }
+  let data = null;
+  try { data = await res.json(); } catch (e) { data = null; }
+  if (!res.ok) {
+    const msg = (data && data.error) || '出了点意外，请再试一次。';
+    toast(msg);
+    const err = new Error(msg);
+    err.handled = true;
+    throw err;
+  }
+  return data;
+}
+
+/* ------------------------------------------------------------------ 状态轮询 */
+let gameExited=false;
+async function poll() {
+  if(gameExited)return;
+  if (polling) return;
+  polling = true;
+  try {
+    const res = await fetch('/api/state', { cache: 'no-store' });
+    if (res.ok) applyState(await res.json());
+  } catch (e) { /* 服务未启动或正在重启 */ }
+  finally { polling = false; }
+}
+
+function applyState(s, opts = {}) {
+  if(gameExited)return;
+  if (!s || typeof s !== 'object') return;
+  const wasStarted = !!(S && S.started);
+  if (s.started && S?.started && s.rev<S.rev) return;
+  if ((s.visit?.id||null)!==(S?.visit?.id||null) || !wasStarted) {
+    selectedId=null; twistPick=null; hideCtx(); clearNotices();
+    cam={x:0,y:0,z:s.visit?2.4:1};
+    if (S?.visit && !s.visit) closeModal();
+  }
+  S = s;
+  document.body.classList.toggle('visiting',!!s.visit);
+  if (!s.started) {
+    prayerSpeed=0;
+    if (!entryOpen) {
+      entryOpen = true;
+      entryStep = 1;
+      entryMode = null;
+      renderEntry();
+    }
+    return;
+  }
+  if (!wasStarted || entryOpen) {
+    entryOpen = false;
+    closeModal();
+    $('#entry').hidden = true;
+    $('#game').hidden = false;
+    paintMoon($('#luna'));
+    startCanvas();
+  }
+  for (const p of s.people) {
+    if (!p.alive) continue;
+    const q = pos[p.id];
+    if (!q) pos[p.id] = { x: p.x, y: p.y, tx: p.x, ty: p.y };
+    else { q.tx = p.x; q.ty = p.y; }
+  }
+  if (selectedId && !s.people.find(p => p.id === selectedId)) {
+    selectedId = null;
+    twistPick = null;
+    cardCache = { id: null, html: '' };
+  }
+  if (twistPick && !s.people.find(p => p.id === twistPick.source && p.alive)) twistPick = null;
+  renderHud();
+  updateCard();
+  updateHint();
+  if (!s.visit) handleNotices(!!opts.fresh);
+}
+
+setInterval(poll, 220);
+
+/* ------------------------------------------------------------------ 入口界面 */
+function starsHtml(seed) {
+  let x = (seed * 2654435761) >>> 0;
+  const r = () => { x = (Math.imul(x, 1664525) + 1013904223) >>> 0; return x / 4294967296; };
+  let h = '<div class="stars">';
+  for (let i = 0; i < 96; i++) {
+    const big = r() > 0.82 ? ' big' : '';
+    h += `<i class="${big}" style="left:${(r() * 100).toFixed(2)}%;top:${(r() * 100).toFixed(2)}%;animation-delay:${(r() * 4).toFixed(2)}s;animation-duration:${(3 + r() * 4.5).toFixed(2)}s"></i>`;
+  }
+  return h + '</div>';
+}
+
+function paintMoon(el){
+ const TAU=Math.PI*2,sky=document.querySelector('#sky');
+ function rand(seed){let n=seed;return ()=>((n=Math.imul(1664525,n)+1013904223>>>0)/4294967296)}
+ function canvas(el){
+  const {width:w,height:h}=el.getBoundingClientRect(),d=Math.min(2,devicePixelRatio||1);
+  el.width=w*d;el.height=h*d;
+  const c=el.getContext('2d'); c.scale(d,d);return [c,w,h]
+ }
+ function dot(c,x,y,r,color){c.fillStyle=color;c.beginPath();c.arc(x,y,r,0,TAU);c.fill()}
+ function glow(c,x,y,r,color,alpha=1){
+  c.save();c.globalAlpha=alpha;
+  const g=c.createRadialGradient(x,y,0,x,y,r);g.addColorStop(0,color);g.addColorStop(1,color+(color.length===4?'0':'00'));
+  c.fillStyle=g;c.fillRect(x-r,y-r,r*2,r*2); c.restore()
+ }
+ function star(c,x,y,r,gold=false){
+  glow(c,x,y,r*4,gold?'#f4c272':'#c4e1ff',.27);
+  c.fillStyle=gold?'#ffe2ae':'#eff7ff';
+  c.beginPath();c.moveTo(x,y-r*1.6);c.quadraticCurveTo(x,y,x+r,y);c.quadraticCurveTo(x,y,x,y+r*1.6);c.quadraticCurveTo(x,y,x-r,y);c.quadraticCurveTo(x,y,x,y-r*1.6);c.fill()
+ }
+ function orb(el){
+  const [c,w,h]=canvas(el),rng=rand(243);
+  c.translate(w/2,h*.53);
+  const r=Math.min(h*.262,w*.185);
+  c.scale(r/100,r/100);
+  glow(c,0,0,173,'#849bba',.44);
+  glow(c,-18,-44,148,'#b3cde9',.56);
+  for(let i=0;i<1200;i++){
+   const a=rng()*TAU,v=106+Math.pow(rng(),1.7)*230;
+   dot(c,Math.cos(a)*v,Math.sin(a)*v*.69,rng()*.62,'rgba(216,220,235,'+rng()*.58+')')
+  }
+  function ellipse(a,b,t,alpha,start=0,end=TAU){
+   c.beginPath();c.ellipse(0,0,a,b,t,start,end);
+   c.strokeStyle='rgba(217,192,152,'+alpha+')';c.lineWidth=.61;c.stroke()
+  }
+  ellipse(149,149,0,.20);ellipse(156,156,0,.36);ellipse(150,150,0,.6,3.45,4.34);
+  ellipse(235,63,-.29,.4);ellipse(249,68,-.29,.14);ellipse(219,87,.4,.16);
+  for(let i=0;i<144;i++){
+    c.rotate(TAU/144);c.strokeStyle=i%6?'#dcc9a64b':'#f2d098ba';c.lineWidth=i%6?.55:1;
+    c.beginPath();c.moveTo(0,-156);c.lineTo(0,-(i%6?158:162));c.stroke()
+  }
+  for(const [x,y,s] of [[-155,16,4],[142,-64,3],[0,-156,7],[-209,83,2],[216,-83,4],[0,156,4]])star(c,x,y,s,true);
+  c.save();c.beginPath();c.arc(0,0,100,0,TAU);c.clip();
+  const g=c.createRadialGradient(-44,-65,1,-15,-20,130);
+  [[0,'#ffffff'],[.16,'#f5f8ff'],[.34,'#dce6f2'],[.52,'#aabace'],[.72,'#636f84'],[.84,'#414e65'],[.945,'#8e9aaf'],[1,'#d2dfee']].forEach(([a,b])=>g.addColorStop(a,b));
+  c.fillStyle=g;c.fillRect(-100,-100,200,200);
+  glow(c,-45,-61,57,'#fff',.47);
+  const rim=c.createRadialGradient(0,0,85,0,0,100);
+  rim.addColorStop(0,'#d4e5ff00');rim.addColorStop(.87,'#d4e5ff44');rim.addColorStop(1,'#eef6ffef');
+  c.fillStyle=rim;c.fillRect(-100,-100,200,200);c.restore();
+  glow(c,-54,-84,42,'#fff',.34)
+ }
+
+
+
+ if(el && el.clientWidth)orb(el);
+}
+window.addEventListener('resize',()=>{paintMoon($('#orb'));paintMoon($('#luna'));});
+function renderEntry() {
+  const el = $('#entry');
+  el.hidden = false;
+  $('#game').hidden = true;
+  const stars = starsHtml(entryStep * 13 + 7);
+  if (entryStep === 1) {
+    el.innerHTML = `${stars}
+      <div class="entry-inner">
+        <canvas id="orb"></canvas><div class="entry-brand">神 说</div><small class="edition">河湾之月 · 0.5.1</small>
+        <div class="entry-sub">永恒之中，万物未生。</div>
+        <div class="entry-question">你是否选择超脱世俗的一切，<br>凭自身度过永恒？</div>
+        <div class="mode-cards">
+          <button class="mode-card" data-act="chooseMode" data-v="free">
+            <span class="mode-title">是 · 超脱</span>
+            <span class="mode-desc">你不需要谁的香火。神力无穷无尽，每一次施为只需承担它带来的后果。</span>
+            <span class="mode-tag">无代价</span>
+          </button>
+          <button class="mode-card" data-act="chooseMode" data-v="faith">
+            <span class="mode-title">否 · 入世</span>
+            <span class="mode-desc">你的力量来自世人的信仰。他们念你、祭你、向你祈祷，你才有力量降下神迹。</span>
+            <span class="mode-tag">施法消耗信仰值</span>
+          </button>
+        </div>
+        <div class="entry-foot">一个小世界会在你眼前自己生长。你可以只是看着，也可以随时伸手拨弄它。</div>
+        <div class="entry-ai"><button class="link-btn" data-act="settings">AI 设置（可选）</button></div>
+      </div>`;
+    paintMoon($('#orb'));
+  } else {
+    el.innerHTML = `${stars}
+      <div class="entry-inner">
+        <div class="entry-brand small">世界的来处</div>
+        <div class="origins">
+          <label><input type="radio" name="origin" value="create" checked> 神爱世人<small>塑造河湾，命名四位初民</small></label>
+          <label><input type="radio" name="origin" value="foreign"> 外神降临<small>四年后抵达，世间已有往事</small></label>
+        </div>
+        <label class="land">东岸地貌　<select id="land"><option value="plain">草原</option><option value="forest">密林</option><option value="lake">湖泊</option></select></label>
+        <div class="entry-sub">河湾边只有四个人，和一堆还没点亮的柴。</div>
+        <div class="names-grid">
+          ${DEFAULT_NAMES.map((n, i) => `
+            <div class="name-card">
+              <div class="name-idx">${['其一', '其二', '其三', '其四'][i]}</div>
+              <input class="name-input" data-i="${i}" value="${escAttr(n)}" maxlength="12" placeholder="由他们自己取名">
+              <div class="name-hint">${esc(NAME_HINTS[i])}</div>
+            </div>`).join('')}
+        </div>
+        <div class="entry-actions">
+          <button class="ghost-btn" data-act="entryBack">上一步</button>
+          <button class="primary-btn" data-act="entryStart">落名，世界开始</button>
+        </div>
+        <div class="entry-foot">${entryMode === 'free' ? '超脱：神力无穷。' : '入世：初始信仰值 25；每次神迹消耗不同数量的信仰值，信徒与祭坛会慢慢积攒。'}名字可以清空，让他们自己取名。进入世界后，点击小人就能知道他们是谁。</div>
+      </div>`;
+  }
+}
+
+async function startWorld() {
+  const inputs = [...document.querySelectorAll('.name-input')];
+  const names = inputs.map(i => i.value.trim());
+  try {
+    const origin=$('input[name=origin]:checked').value;
+    const res = await post('start', { mode: entryMode, names:origin==='foreign'?DEFAULT_NAMES:names, origin, land:$('#land').value });
+    pos = {};
+    selectedId = null;
+    twistPick = null;
+    currentPreview = null;
+    currentToken = null;
+    pendingFlow = null;
+    cardCache = { id: null, html: '' };
+    hudCache = '';
+    clearNotices();
+    noticeInit = true;
+    seenNotice = 0;
+    entryOpen = false;
+    closeModal();
+    applyState(res, { fresh: true });
+  } catch (e) { /* toast 已提示 */ }
+}
+
+/* ------------------------------------------------------------------ HUD */
+function renderHud() {
+  if (!S || !S.started) return;
+  const sp = [['⏸', 0], ['1×', 1], ['3×', 3], ['10×', 10]].map(([l, v]) =>
+    `<button class="spd ${S.speed === v ? 'on' : ''}" data-act="speed" data-v="${v}" title="时间流速">${l}</button>`).join('');
+  const faith = S.mode === 'free'
+    ? `<div class="faith-chip"><span class="faith-inf">神力 · 无穷</span><span class="faith-rate">超脱</span></div>`
+    : `<div class="faith-chip"><span>信仰</span><b>${Number(S.faith).toFixed(1)}</b><span class="faith-rate">+${Number(S.faithRate).toFixed(1)}/日</span></div>`;
+  const ai = S.ai || {};
+  const html = `
+    <div class="hud-left">
+      <div class="brand">神说 <small class="edition">0.5.1</small></div>
+      <div class="date">神历 <b>${S.year}</b> 年 · 第 ${S.dayOfYear} 日</div>
+    </div>
+    <div class="hud-mid">
+      <div class="speeds">${sp}</div>
+      <div class="food-chip">存粮<b>${Math.floor(S.stockpile)}</b></div>
+    </div>
+    <div class="hud-right">
+      ${faith}
+      <button class="hud-btn" data-act="land">神迹${S.land?.undo?" · 可撤回":""}</button>
+      <button class="hud-btn descend" data-act="descend">降临</button>
+      <button class="hud-btn ${S.prayers.length ? 'alert' : ''}" data-act="prayers">${S.silent?'祈祷 · 静默':'祈祷'}${S.prayers.length ? `<i>${S.prayers.length}</i>` : ''}</button>
+      <button class="hud-btn" data-act="roster">众生</button>
+      <button class="hud-btn" data-act="civ" title="职业、蒸汽造物与非凡能力">世道</button>
+      <button class="hud-btn" data-act="settings" title="${ai.enabled ? 'AI 已配置：' + escAttr(ai.model) : 'AI 未接入：本地规则运行'}"><span class="ai-dot ${ai.enabled ? 'on' : ''}"></span>设置</button>
+    </div>`;
+  if(S.visit){
+    if(hudCache==='visit'+S.visit.id+'-'+S.day+'-'+S.speed)return;
+    const me=selfPerson();
+    $('#hud').innerHTML='<div class="hud-left">凡间 0.5.1 · '+esc(me.name)+'　神历 '+S.year+' 年 '+S.dayOfYear+' 日</div><div class="speeds">'+sp+'</div><div class="hud-right">'+(S.visit.aware?'<button class="hud-btn" data-act="inner">心中交谈</button>':'')+'<button class="hud-btn" data-act="archive">读史</button><button class="hud-btn" data-act="near">身边的人</button><button class="hud-btn" data-act="depart">离开凡间</button></div>';
+    hudCache='visit'+S.visit.id+'-'+S.day+'-'+S.speed;return;
+  }
+  if (html !== hudCache) {
+    hudCache = html;
+    $('#hud').innerHTML = html;
+  }
+}
+
+function updateHint() {
+  const el = $('#mapHint');
+  if (!el || !S || !S.started) return;
+  if(S.visit){el.textContent='WASD / 方向键移动 · 点击地面行走 · 点附近的人交谈 · '+(S.speed?('每 '+(120/S.speed)+' 秒过一天'):'时间已暂停，点倍率继续')+'';return;}
+  if (twistPick) {
+    const p = S.people.find(x => x.id === twistPick.source);
+    el.textContent = `选择要让${p ? p.name : 'TA'}爱上的人 · 点地图上的小人，或右侧关系列表 · Esc 取消`;
+    el.style.color = '#f0b7c4';
+  } else {
+    el.textContent = ''+(S.speed?'滚轮缩放 · 拖动巡游 · 点击小人查看 · 点击空地施为':'已暂停 · 点击顶部 1×、3× 或 10× 继续')+'';
+    el.style.color = '';
+  }
+}
+
+/* ------------------------------------------------------------------ 通知条 */
+function clearNotices() {
+  const stack = $('#noticeStack');
+  if (stack) stack.innerHTML = '';
+}
+function pauseWorld(msg) {
+  if (!S || !S.started) return;
+  if (S.speed === 0 || pausingWorld) return;
+  pausingWorld = true;
+  post('speed', { value: 0 }).then(res => {
+    applyState(res);
+    if (msg) toast(msg);
+  }).catch(() => {}).finally(() => { pausingWorld = false; });
+}
+function handleNotices(fresh) {
+  const ns = S.notices || [];
+  if (fresh) { seenNotice = 0; noticeInit = true; }
+  if (!noticeInit) {
+    noticeInit = true;
+    seenNotice = ns.length ? Math.max(...ns.map(n => n.id)) : 0;
+    return;
+  }
+  let newPrayer = false;
+  for (const n of ns) {
+    if (n.id > seenNotice) {
+      seenNotice = n.id;
+      if(n.kind==='prayer' && (S.silent || !S.prayers.some(p=>p.pid===n.pid && p.day===n.day)))continue;
+      pushNotice(n);
+      if (n.kind === 'prayer') newPrayer = true;
+    }
+  }
+  if(newPrayer && S.speed)prayerSpeed=S.speed;
+  document.querySelectorAll('[data-wish]').forEach(el=>{
+    if(!S.prayers.some(p=>String(p.id)===el.dataset.wish))el.remove();
+  });
+  if(!S.prayers.length)prayerSpeed=0;
+  if (newPrayer) pauseWorld('有人向你祈祷，时间已暂停。');
+}
+function pushNotice(n) {
+  const stack = $('#noticeStack');
+  if (!stack) return;
+  const el = document.createElement('div');
+  el.className = 'notice kind-' + n.kind + (n.pid ? ' clickable' : '');
+  el.innerHTML = `<span class="n-day">第${n.day}日</span><span>${esc(n.text)}</span>`;
+  if (n.pid) {
+    el.dataset.act = 'openPerson';
+    el.dataset.id = n.pid;
+  }
+  if(n.kind==='prayer'){
+    const pr=S.prayers.find(p=>p.pid===n.pid);
+    if(pr){el.innerHTML+='<span class="wishGoal">'+esc(pr.summary)+'</span>'+dismissBtn(pr.id);el.dataset.wish=pr.id;}
+  }
+  stack.appendChild(el);
+  while (stack.children.length > 3) stack.removeChild(stack.firstChild);
+  if(el.dataset.wish)return;
+  setTimeout(() => {
+    el.classList.add('out');
+    setTimeout(() => el.remove(), 450);
+  }, 6800);
+}
+
+/* ------------------------------------------------------------------ 人物卡 */
+function updateCard() {
+  const el = $('#card');
+  if (!el) return;
+  if (!S || !S.started || !selectedId) {
+    el.hidden = true;
+    if (cardCache.id !== null) {
+      el.innerHTML = '';
+      cardCache = { id: null, html: '' };
+    }
+    return;
+  }
+  const p = S.people.find(x => x.id === selectedId);
+  if (!p) {
+    selectedId = null;
+    el.hidden = true;
+    return;
+  }
+  const html = cardHtml(p);
+  if (cardCache.id === p.id && cardCache.html === html) return;
+  const st = el.scrollTop;
+  el.hidden = false;
+  el.innerHTML = html;
+  el.scrollTop = st;
+  cardCache = { id: p.id, html };
+}
+
+function cardHtml(p) {
+  const alive = p.alive;
+  const job = p.job || '无业';
+  const tags = [];
+  if (p.watched) tags.push('<span class="tag gold">被注视</span>');
+  if (p.partnerName) tags.push(`<span class="tag pink">伴侣 · ${esc(p.partnerName)}</span>`);
+  if (p.prayer) tags.push('<span class="tag gold">正在祈祷</span>');
+  if (p.sick) tags.push(`<span class="tag sick">染病 · 余 ${p.sickDays} 日</span>`);
+  for (const a of p.abilities) {
+    const src = (p.abilitySrc || {})[a] === '悟' ? '自悟' : '恩赐';
+    tags.push(`<span class="tag ${src === '自悟' ? 'teal' : 'blue'}">${src} · ${esc(a)}</span>`);
+  }
+  for (const t of p.twists) tags.push(`<span class="tag pink">心被扭曲 · 对${esc(t.targetName)} · ${esc(t.layer)}</span>`);
+  const hungerLabel = p.hunger >= 60 ? `饥饿 (${p.hunger})` : p.hunger >= 25 ? '有些饿' : '饱足';
+
+  let h = `<div class="card-top">
+      <div><div class="card-sub">${alive ? '在世' : '已故'} · ${p.age} 岁 · ${esc(job)} · ${esc(p.traits.label)}</div><h2>${esc(p.name)}</h2></div>
+      <button class="x" data-act="closeCard" aria-label="关闭">✕</button>
+    </div>`;
+  h += `<p class="bio">${esc(p.traits.desc)}。${alive ? `此刻${esc(p.activity)}。` : `第 ${p.diedDay} 日${esc(p.cause)}。`}</p>`;
+  if (tags.length) h += `<div class="tags">${tags.join('')}</div>`;
+  if (alive) {
+    h += `<div class="stats">
+      <span class="stat">职业<b>${esc(job)}</b></span>
+      <span class="stat">心绪<b>${esc(p.mood)}</b></span>
+      <span class="stat">信仰<b>${p.faith}</b></span>
+      <span class="stat">饱腹<b>${hungerLabel}</b></span>
+    </div>`;
+  }
+  if (p.prayer) {
+    h += `<div class="prayer-box">
+      <div class="pb-title"><span>TA 正在祈祷</span><span class="pb-kind">${esc(p.prayer.kindLabel || '心愿')}</span></div>
+      <p>「${esc(p.prayer.text)}」<span class="wishGoal">${esc(p.prayer.summary)}</span>${dismissBtn(p.prayer.id)}</p>
+      <div class="pb-note">第 ${p.prayer.day} 日跪下，这是TA第 ${p.prayerCount || 1} 次祈祷。赐福、托梦、丰收或甘霖，都会让相应的祈祷得到回应。</div>
+    </div>`;
+  }
+  if (alive && !p.watched && p.echo) h+='<div class="thought-box"><small>第 '+p.echo.day+' 日 · '+esc(p.echo.mood)+'</small><p>'+esc(p.echo.line)+'</p></div>';
+  if (alive && p.watched) {
+    const meta = p.thought ? `第 ${p.thoughtDay} 日 · ${p.thoughtSrc === 'ai' ? 'AI 独白' : '本地独白'}` : '尚未聆听';
+    h += `<div class="thought-box">
+      <div class="tb-head"><span>心语</span><small>${meta}</small></div>
+      <p>${p.thought ? '「' + esc(p.thought) + '」' : '……'}</p>
+      <button class="mini-btn" data-act="monologue" data-id="${p.id}">${p.thought ? '再听一次' : '聆听心声'}</button>
+    </div>`;
+  } else if (alive && !p.watched) {
+    h += `<div class="watch-hint">
+      <span>你还没有注视${esc(p.name)}。</span>
+      <button class="mini-btn gold" data-act="watch" data-id="${p.id}">关注 · 听TA心语</button>
+      <div class="hint-small">被关注的人由 AI 写心情与心语（未接入时用本地独白）；其他人只是在这片土地上自己活着。</div>
+    </div>`;
+  }
+  if (twistPick && twistPick.source === p.id) {
+    h += `<div class="pick-banner"><span>点地图上的小人，或点下方关系里的人：要让她/他爱上谁？</span><button class="mini-btn" data-act="cancelTwistPick">取消</button></div>`;
+  }
+
+  if (p.abilities && p.abilities.length) {
+    h += `<h4>非凡之处</h4>` + p.abilities.map(a => {
+      const src = (p.abilitySrc || {})[a] === '悟' ? '自悟' : '恩赐';
+      return `<div class="mem"><span>${src}</span><b>${esc(a)}</b> · ${esc(ABILITY_DESC[a] || '')}</div>`;
+    }).join('');
+  }
+
+  const rels = (p.rel || []).filter(r => r.pid !== p.id);
+  h += `<h4>关系</h4>`;
+  const picking = twistPick && twistPick.source === p.id;
+  h += rels.map(r => {
+    let label = r.partner ? '伴侣' : r.love >= 70 ? '依恋' : r.love >= 40 ? '亲近' : r.love >= 20 ? '友善' : '平淡';
+    if (r.hate >= 20) label = '憎恨';
+    return `<button class="rel-row ${r.alive ? '' : 'dead'}" data-act="${picking ? 'pickTarget' : 'selectPerson'}" data-id="${r.pid}">
+      <span class="rel-name">${esc(r.name)}${r.alive ? '' : ' †'}</span>
+      <span class="rel-bar"><span class="rel-fill" style="width:${Math.max(2, Math.min(100, r.love))}%"></span></span>
+      <span class="rel-love">${r.love}</span>
+      <span class="rel-tag ${picking ? 'pick-tag' : ''}">${picking ? '选TA' : label}</span>
+    </button>`;
+  }).join('');
+
+  if(p.cuts)h+='<div class="mem">已伐木 '+p.cuts+' 棵 · 累计四棵可成为伐木工</div>';
+  if (p.twists.length) {
+    h += `<h4>生效中的扭曲　<button class="link-btn" data-act="release" data-id="${p.id}">归还本心</button></h4>` + p.twists.map(t =>
+      `<div class="mem"><span>第${t.day}日</span>对${esc(t.targetName)}的爱 · ${esc(t.layer)}层 · ${t.aware ? '本人知道' : '本人不知'}</div>`).join('');
+  }
+
+  h += `<h4>记忆　<button class="link-btn" data-act="journal" data-id="${p.id}">翻阅生平 ↗</button></h4>`;
+  const mem = [...(p.memory || [])].reverse().slice(0, 6);
+  h += mem.length
+    ? mem.map(m => `<div class="mem"><span>第${m.day}日</span>${esc(m.text)}</div>`).join('')
+    : `<div class="mem">还没有留下什么记忆。</div>`;
+
+  if (alive) {
+    h += `<div class="card-actions">
+      <button class="act-btn ${p.watched ? '' : 'gold'}" data-act="watch" data-id="${p.id}">${p.watched ? '取消注视' : '关注 TA'}</button>
+      <button class="act-btn rose" data-act="actTwist" data-id="${p.id}">扭曲情感</button>
+      <button class="act-btn" data-act="actBless" data-id="${p.id}">赐福</button>
+      <button class="act-btn" data-act="actDream" data-id="${p.id}">托梦</button>
+    </div>`;
+  } else {
+    h += `<div class="card-actions"><button class="act-btn gold wide" data-act="actResurrect" data-id="${p.id}">召回亡者 · 让TA回到人间</button></div>`;
+  }
+  return h;
+}
+
+function selectPerson(id) {
+  const p = S && S.people.find(x => x.id === id);
+  if (!p) return;
+  if (twistPick && id !== twistPick.source && p.alive) {
+    pickTarget(id);
+    return;
+  }
+  selectedId = id;
+  twistPick = null;
+  pendingTwist = null;
+  cardCache = { id: null, html: '' };
+  hideCtx();
+  updateCard();
+  updateHint();
+  if (p.alive && p.prayer) pauseWorld('时间已暂停，可以慢慢读这份祈祷。');
+}
+
+/* ------------------------------------------------------------------ 弹窗基础 */
+function openModal(html, opts = {}) {
+  modalKind = opts.kind || '';
+  $('#modalRoot').innerHTML = `<div class="overlay"><div class="modal ${opts.wide ? 'wide' : ''}">${html}</div></div>`;
+}
+function closeModal() {
+  $('#modalRoot').innerHTML = '';
+  modalKind = null;
+}
+function closeModalSafe() {
+  if (modalKind === 'question' || modalKind === 'preview') { flowCancel(); return; }
+  if (['layer', 'ability', 'dream', 'shape', 'disaster'].includes(modalKind)) { closeSubModal(); return; }
+  closeModal();
+}
+function closeSubModal() {
+  pendingTwist = null;
+  pendingAbility = null;
+  pendingDream = null;
+  pendingShape = null;
+  pendingDisaster = null;
+  twistPick = null;
+  closeModal();
+  updateCard();
+  updateHint();
+}
+
+/* ------------------------------------------------------------------ 神谕流转 */
+function handleFlow(r) {
+  if (!r) return;
+  if (r.status === 'reply') {
+    pendingFlow = null;
+    showReply(r.text, r.source);
+    return;
+  }
+  if (r.status === 'question') {
+    pendingFlow = { token: r.token, source: r.source, notes: r.notes || [], field: r.question.field };
+    showQuestion(r);
+  } else if (r.status === 'preview') {
+    pendingFlow = { token: r.token, source: r.source, notes: r.notes || [] };
+    currentToken = r.token;
+    currentPreview = r.preview;
+    showPreview(r);
+  }
+}
+
+function showQuestion(res) {
+  const q = res.question;
+  pendingFlow.field = q.field;
+  let body = '';
+  if (q.kind === 'choice') {
+    body = `<div class="q-options">${q.options.map(o =>
+      `<button class="q-opt" data-act="qAnswer" data-v="${escAttr(o.value)}">
+        <span class="q-opt-label">${esc(o.label)}</span>
+        <span class="q-opt-hint">${esc(o.hint || '')}</span>
+      </button>`).join('')}</div>`;
+  } else {
+    body = `<div class="q-text">
+      <input id="qInput" class="text-input" maxlength="${q.maxlength || 80}" placeholder="${escAttr(q.placeholder || '')}">
+      <button class="primary-btn" data-act="qTextSubmit">确定</button>
+    </div>`;
+  }
+  const notes = (res.notes || []).length
+    ? `<div class="notes">${res.notes.map(n => `<span>${esc(n)}</span>`).join('')}</div>` : '';
+  openModal(`
+    <div class="modal-head">
+      <div><div class="modal-kicker">推敲神谕 · ${esc(res.source || '本地')}</div><h3>${esc(q.title)}</h3></div>
+      <button class="x" data-act="flowCancel" aria-label="取消">✕</button>
+    </div>
+    <p class="q-reason">${esc(q.reason || '')}</p>
+    ${notes}
+    ${body}
+    <div class="modal-foot"><button class="ghost-btn" data-act="flowCancel">取消</button></div>
+  `, { kind: 'question' });
+  if (q.kind === 'text') {
+    setTimeout(() => {
+      const inp = $('#qInput');
+      if (!inp) return;
+      inp.focus();
+      inp.addEventListener('keydown', ev => {
+        if (ev.key === 'Enter') { ev.preventDefault(); submitTextAnswer(); }
+      });
+    }, 0);
+  }
+}
+
+async function submitAnswer(value) {
+  if (!pendingFlow) return;
+  try {
+    const r = await post('answer', { token: pendingFlow.token, field: pendingFlow.field, value });
+    handleFlow(r);
+  } catch (e) { /* toast 已提示 */ }
+}
+function submitTextAnswer() {
+  const inp = $('#qInput');
+  if (!inp) return;
+  const v = inp.value.trim();
+  if (!v) { toast('写下一句话吧。'); return; }
+  submitAnswer(v);
+}
+
+function showPreview(res) {
+  const p = res.preview;
+  const notes = (res.notes || []).length
+    ? `<div class="notes">${res.notes.map(n => `<span>${esc(n)}</span>`).join('')}</div>` : '';
+  const cost = p.mode === 'free'
+    ? '神力无穷 · 无代价'
+    : `消耗信仰 <b>${p.cost}</b>　现有 ${Number(p.faith).toFixed(1)}`;
+  openModal(`
+    <div class="modal-head">
+      <div><div class="modal-kicker">落言之前 · ${esc(res.source || '')}</div><h3>${esc(p.title)}</h3></div>
+      <button class="x" data-act="flowCancel" aria-label="取消">✕</button>
+    </div>
+    <div class="preview-box">
+      <div class="pv-understand"><span>我的理解</span>${esc(p.understanding)}</div>
+      <ul class="pv-lines">${p.lines.map(l => `<li>${esc(l)}</li>`).join('')}</ul>
+      <p class="pv-limits">${esc(p.limits)}</p>
+    </div>
+    ${notes}
+    <div class="pv-cost ${p.can_confirm ? '' : 'bad'}">${cost}${p.reason ? `<div class="pv-reason">${esc(p.reason)}</div>` : ''}</div>
+    <div class="modal-foot">
+      <button class="ghost-btn" data-act="flowCancel">再想想</button>
+      <button class="primary-btn" data-act="confirmDecree" ${p.can_confirm ? '' : 'disabled'}>确认落言</button>
+    </div>
+  `, { kind: 'preview' });
+}
+
+function showReply(text, source) {
+  openModal(`
+    <div class="modal-head">
+      <div><div class="modal-kicker">神谕未落 · ${esc(source || '本地')}</div><h3>这句话还没有对应的权柄</h3></div>
+      <button class="x" data-act="closeModal" aria-label="关闭">✕</button>
+    </div>
+    <p class="reply-text">${esc(text)}</p>
+    <p class="reply-hint">试试：让b爱上c · 复活a · 在河边建一座祭坛 · 赐d长寿 · 托梦给a：明日去渡口 · 让营地丰收 · 降雨</p>
+    <div class="modal-foot"><button class="primary-btn" data-act="closeModal">知道了</button></div>
+  `, { kind: 'reply' });
+}
+
+function flowCancel() {
+  if (pendingFlow && pendingFlow.token) {
+    post('cancel', { token: pendingFlow.token }).catch(() => {});
+  }
+  pendingFlow = null;
+  currentPreview = null;
+  currentToken = null;
+  twistPick = null;
+  pendingTwist = null;
+  pendingAbility = null;
+  pendingDream = null;
+  pendingShape = null;
+  pendingDisaster = null;
+  closeModal();
+  if (S && S.started) { updateCard(); updateHint(); }
+}
+
+async function startIntent(intent) {
+  hideCtx();
+  try {
+    const r = await post('intent', { intent });
+    handleFlow(r);
+  } catch (e) { /* toast 已提示 */ }
+}
+
+async function sendDecree() {
+  const inp = $('#decreeInput');
+  const text = inp.value.trim();
+  if (!text || !S || !S.started) return;
+  pauseWorld();
+  const btn = $('#decreeBtn');
+  btn.disabled = true;
+  btn.textContent = (S.ai && S.ai.enabled) ? '聆听…' : '推敲…';
+  hideCtx();
+  try {
+    const r = await post('decree', { text });
+    inp.value = '';
+    handleFlow(r);
+  } catch (e) { /* toast 已提示 */ }
+  finally {
+    btn.disabled = false;
+    btn.textContent = '落言';
+    inp.focus();
+  }
+}
+
+async function confirmDecree() {
+  if (!currentToken) return;
+  const btn = document.querySelector('[data-act="confirmDecree"]');
+  if (btn) btn.disabled = true;
+  try {
+    const res = await post('confirm', { token: currentToken });
+    currentPreview = null;
+    currentToken = null;
+    pendingFlow = null;
+    twistPick = null;
+    closeModal();
+    applyState(res);
+    toast(res.land?.undo?'神谕已落 · 当日可在「神迹」中撤回':'神谕已落。');
+  } catch (e) {
+    poll();
+  }
+}
+
+/* ------------------------------------------------------------------ 人物卡触发的权柄 */
+function openLayerModal() {
+  if (!pendingTwist) return;
+  const a = S.people.find(p => p.id === pendingTwist.person);
+  const b = S.people.find(p => p.id === pendingTwist.target);
+  if (!a || !b) return;
+  openModal(`
+    <div class="modal-head">
+      <div><div class="modal-kicker">扭曲情感 · 选择层次</div><h3>让${esc(a.name)}爱上${esc(b.name)}</h3></div>
+      <button class="x" data-act="closeSubModal" aria-label="关闭">✕</button>
+    </div>
+    <p class="q-reason">同一份心动，有六种写法。每次只落下一层——之后TA会怎么面对这份心动，由TA自己决定。</p>
+    <div class="q-options">${LAYERS.map(l =>
+      `<button class="q-opt" data-act="chooseLayer" data-v="${l}">
+        <span class="q-opt-label">扭曲${l}</span>
+        <span class="q-opt-hint">${esc(LAYER_DESC[l])}</span>
+      </button>`).join('')}</div>
+  `, { kind: 'layer' });
+}
+
+function openBlessModal() {
+  if (!pendingAbility) return;
+  const p = S.people.find(x => x.id === pendingAbility.person);
+  if (!p) return;
+  openModal(`
+    <div class="modal-head">
+      <div><div class="modal-kicker">赐福 · 选择才能</div><h3>赐予${esc(p.name)}哪一种恩赐？</h3></div>
+      <button class="x" data-act="closeSubModal" aria-label="关闭">✕</button>
+    </div>
+    <p class="q-reason">恩赐会一直留在TA身上${p.prayer ? '，也会回应TA此刻跪着的祈祷' : ''}。</p>
+    <div class="q-options">${ABILITIES.map(k =>
+      `<button class="q-opt" data-act="chooseAbility" data-v="${k}">
+        <span class="q-opt-label">${k}</span>
+        <span class="q-opt-hint">${esc(ABILITY_DESC[k])}</span>
+      </button>`).join('')}</div>
+  `, { kind: 'ability' });
+}
+
+function openDreamModal() {
+  if (!pendingDream) return;
+  const p = S.people.find(x => x.id === pendingDream.person);
+  if (!p) return;
+  openModal(`
+    <div class="modal-head">
+      <div><div class="modal-kicker">托梦 · 一句话</div><h3>托梦给${esc(p.name)}</h3></div>
+      <button class="x" data-act="closeSubModal" aria-label="关闭">✕</button>
+    </div>
+    <p class="q-reason">梦里只会出现零碎的意象和一句残词。TA 会把它当成梦，怎么理解由TA自己决定。</p>
+    <div class="q-text">
+      <input id="dreamMsg" class="text-input" maxlength="80" placeholder="例如：明日去渡口看一看。">
+      <button class="primary-btn" data-act="dreamSubmit">落梦</button>
+    </div>
+  `, { kind: 'dream' });
+  setTimeout(() => {
+    const inp = $('#dreamMsg');
+    if (!inp) return;
+    inp.focus();
+    inp.addEventListener('keydown', ev => {
+      if (ev.key === 'Enter') { ev.preventDefault(); dreamSubmit(); }
+    });
+  }, 0);
+}
+
+function dreamSubmit() {
+  const inp = $('#dreamMsg');
+  if (!inp || !pendingDream) return;
+  const msg = inp.value.trim();
+  if (!msg) { toast('梦里总要说点什么。'); return; }
+  const person = pendingDream.person;
+  pendingDream = null;
+  closeModal();
+  startIntent({ action: 'dream', person, message: msg });
+}
+
+async function requestMonologue(id) {
+  toast((S.ai && S.ai.enabled) ? 'TA 正在开口……' : '正在聆听……');
+  try {
+    const res = await post('monologue', { id });
+    applyState(res);
+    if (S.ai && S.ai.enabled) toast('AI 写下了新的心语');
+  } catch (e) { /* toast 已提示 */ }
+}
+
+/* ------------------------------------------------------------------ 列表弹窗 */
+function showReplyListCheck() { /* placeholder */ }
+
+function showRoster() {
+  if (!S || !S.started) return;
+  const sorted = [...S.people].sort((a, b) => (b.alive - a.alive) || (b.age - a.age));
+  const rows = sorted.map(p => {
+    const tags = [];
+    if (p.watched) tags.push('<span>被注视</span>');
+    if (p.prayer) tags.push('<span>祈祷中</span>');
+    if (p.sick) tags.push('<span class="sick">染病</span>');
+    if (p.partnerName) tags.push(`<span class="rose">伴侣·${esc(p.partnerName)}</span>`);
+    for (const a of p.abilities) tags.push(`<span>${((p.abilitySrc || {})[a] === '悟' ? '自悟·' : '') + esc(a)}</span>`);
+    if (!p.alive) tags.push('已故');
+    const sub = p.alive ? `${p.job || '无业'} · ${p.traits.label} · ${p.activity}` : `${p.job || ''} · 第 ${p.diedDay} 日${p.cause}`;
+    return `<button class="list-row" data-act="openPersonFromModal" data-id="${p.id}">
+      <span class="lr-main"><span class="lr-name">${esc(p.name)}${p.alive ? '' : ' †'} <small style="color:#8d97a6;font-weight:400;font-size:12px"> ${p.age} 岁 · ${escape(p.sex === 'f' ? '女' : '男')}</small></span><span class="lr-sub">${esc(sub)}</span></span>
+      <span class="lr-tags">${tags.join(' ')}</span>
+    </button>`;
+  }).join('');
+  openModal(`
+    <div class="modal-head">
+      <div><div class="modal-kicker">众生</div><h3>这片土地上的 ${S.people.length} 个人</h3></div>
+      <button class="x" data-act="closeModal" aria-label="关闭">✕</button>
+    </div>
+    <p class="q-reason">点一个人，查看TA此刻在做什么、爱着谁、记着什么。已故的人也在名单里。</p>
+    ${rows}
+  `, { wide: true, kind: 'roster' });
+}
+function escape(s) { return esc(s); }
+
+function showPrayers() {
+  if (!S || !S.started) return;
+  pauseWorld('已暂停时间，可以慢慢看这些祈祷。');
+  const list = S.prayers || [];
+  const body = list.length ? list.map((pr, idx) => `
+    <div class="wishRow"><button class="prayer-list-item ${pr.watched ? 'watched' : ''}" data-act="openPersonFromModal" data-id="${pr.pid}">
+      <span class="pli-head">
+        <span>${idx + 1}. ${pr.watched ? '★ ' : ''}${esc(pr.name)}的祈祷 <em class="pli-kind">${esc(pr.kindLabel || '心愿')}</em></span>
+        <small>第 ${pr.day} 日 · 第 ${pr.count} 次 · 还会停留 ${pr.expiresIn} 日 · 点击查看TA</small>
+      </span>
+      <span class="pli-text">「${esc(pr.text)}」<strong class="wishGoal">${esc(pr.summary)}</strong></span>
+    </button>${dismissBtn(pr.id)}</div>`).join('')
+    : '<p class="empty-note">此刻没有人在祈祷。饥饿、病痛、心碎、暗恋与牵挂家人的人，都可能跪下来。</p>';
+  openModal(`
+    <div class="modal-head">
+      <div><div class="modal-kicker">众生愿</div><h3>此刻的祈祷</h3></div>
+      <button class="x" data-act="closeModal" aria-label="关闭">✕</button>
+    </div>
+    <button class="act-btn gold" data-act="silent">${S.silent?'恢复聆听祈祷':'一键不回应所有祈祷'}</button>
+    <p class="q-reason">${S.silent?'沉默中。新祈祷不再打断时间。':'开启后，当前和未来的祈祷均视为未回应，信仰与记忆照常变化。'}</p>
+    <p class="q-reason">时间已暂停。被注视者的祈祷排在最前；其余按痛苦程度与许愿频率排列。祈祷会停留约 ${list.length ? Math.max(...list.map(x => x.expiresIn)) + 1 : 14} 日；赐福、托梦、丰收或甘霖，都会让相应的祈祷得到回应。</p>
+    ${body}
+  `, { wide: true, kind: 'prayers' });
+}
+
+function showCiv() {
+  if (!S || !S.started) return;
+  const steam = S.steam || { insight: 0, rate: 0, inventions: [], next: null };
+  const invHtml = (steam.inventions || []).length ? steam.inventions.map(x =>
+    `<div class="civ-item"><b>${esc(x.name)}</b><small>第 ${x.day} 日 · ${esc(x.inventor)} 造</small><p>${esc(x.desc)}</p></div>`).join('')
+    : '<p class="empty-note">还没有蒸汽造物。木匠、抄书人与有「金石手」「巧手」的人会慢慢积累灵感。</p>';
+  let prog = '';
+  if (steam.next) {
+    const pct = Math.min(100, Math.round(steam.insight / steam.next.need * 100));
+    prog = `<div class="steam-next">
+      <div class="sn-head"><span>下一件：${esc(steam.next.name)}</span><small>灵感 ${steam.insight} / ${steam.next.need}（+${steam.rate}/日）</small></div>
+      <div class="sn-bar"><i style="width:${pct}%"></i></div>
+      <p>${esc(steam.next.desc)}</p>
+    </div>`;
+  } else {
+    prog = '<p class="q-reason">三件蒸汽造物都已问世。</p>';
+  }
+  const alive = S.people.filter(p => p.alive);
+  const jobs = {};
+  for (const p of alive) (jobs[p.job || '无业'] = jobs[p.job || '无业'] || []).push(p.name);
+  const jobHtml = Object.entries(jobs).map(([j, names]) =>
+    `<div class="civ-row"><span class="civ-key">${esc(j)}</span><span>${names.map(esc).join('、')}</span></div>`).join('');
+  const gifted = [], awakened = [];
+  for (const p of S.people) {
+    for (const a of (p.abilities || [])) {
+      ((p.abilitySrc || {})[a] === '悟' ? awakened : gifted).push(`${p.name}·${a}`);
+    }
+  }
+  openModal(`
+    <div class="modal-head">
+      <div><div class="modal-kicker">世道</div><h3>营地的文明与非凡</h3></div>
+      <button class="x" data-act="closeModal" aria-label="关闭">✕</button>
+    </div>
+    <button class="act-btn" data-act="archive">河湾纪事 · 对照史料与神迹</button><h4 class="civ-h">蒸汽造物</h4>
+    <p class="q-reason">灵感每日积累：木匠、工匠、抄书人、史学家、神学家，以及拥有「金石手」「巧手」「先知」的人贡献最多。第一台机器大约需要 25 点灵感。</p>
+    ${prog}
+    ${invHtml}
+    <h4 class="civ-h">职业</h4>
+    ${jobHtml}
+    <p class="q-reason">抄书人会成长为史学家，为营地记下重大事件；虔信并亲历神迹的人可能自悟「灵视」成为神学家；经历失去的人可能自悟「静心」；造出第一台机器的木匠会自悟「巧手」。</p>
+    <h4 class="civ-h">非凡能力</h4>
+    <div class="civ-row"><span class="civ-key">神赐</span><span>${gifted.length ? gifted.map(esc).join('、') : '尚无'}</span></div>
+    <div class="civ-row"><span class="civ-key">自悟</span><span>${awakened.length ? awakened.map(esc).join('、') : '尚无'}</span></div>
+  `, { wide: true, kind: 'civ' });
+}
+
+function costText(kind, sub) {
+  return S.mode === 'free' ? '∞ 无代价' : '信 ' + (kind === 'disaster' ? COST_DISASTER[sub] : COST_SHAPE[sub]);
+}
+
+function openShapeModal(tile) {
+  if (!tile) return;
+  pendingShape = tile;
+  openModal(`
+    <div class="modal-head">
+      <div><div class="modal-kicker">改天换地 · 在此处</div><h3>要把这片地变成什么？</h3></div>
+      <button class="x" data-act="closeSubModal" aria-label="关闭">✕</button>
+    </div>
+    <p class="q-reason">落点中心：第 ${tile[0]} 列、第 ${tile[1]} 行，影响周围 3×3。地形会永久改变。</p>
+    <div class="q-options">${SHAPES.map(k =>
+      `<button class="q-opt" data-act="chooseShape" data-v="${k}">
+        <span class="q-opt-label">${k}<small class="opt-cost">${costText('terraform', k)}</small></span>
+        <span class="q-opt-hint">${esc(SHAPE_DESC[k])}</span>
+      </button>`).join('')}</div>
+  `, { kind: 'shape' });
+}
+
+function openDisasterModal() {
+  pendingDisaster = true;
+  openModal(`
+    <div class="modal-head">
+      <div><div class="modal-kicker">天灾</div><h3>降下哪一种天灾？</h3></div>
+      <button class="x" data-act="closeSubModal" aria-label="关闭">✕</button>
+    </div>
+    <p class="q-reason">天灾落在整座河湾营地上，不会区分善恶。</p>
+    <div class="q-options">${DISASTERS.map(k =>
+      `<button class="q-opt" data-act="chooseDisaster" data-v="${k}">
+        <span class="q-opt-label">${k}<small class="opt-cost">${costText('disaster', k)}</small></span>
+        <span class="q-opt-hint">${esc(DISASTER_DESC[k])}</span>
+      </button>`).join('')}</div>
+  `, { kind: 'disaster' });
+}
+
+/* ------------------------------------------------------------------ 设置 */
+function showSettings() {
+  const a = (S && S.ai) || { baseUrl: 'https://api.deepseek.com', model: 'deepseek-flash', hasKey: false, enabled: false, calls: 0, lastError: '' };
+  openModal(`
+    <div class="modal-head">
+      <div><div class="modal-kicker">设置</div><h3>AI 与这个世界</h3></div>
+      <button class="x" data-act="closeModal" aria-label="关闭">✕</button>
+    </div>
+    <div class="set-block">
+      <p class="set-note">启用后，神谕、对话和相关人物记忆会发往所填接口。注视人物时，AI 也可参与心语与感情选择。</p>
+      <label>接口地址
+        <input id="aiBase" class="text-input" value="${escAttr(a.baseUrl || 'https://api.deepseek.com')}" placeholder="https://api.deepseek.com">
+      </label>
+      <label>模型
+        <input id="aiModel" class="text-input" value="${escAttr(a.model || 'deepseek-flash')}" placeholder="deepseek-flash">
+      </label>
+      <label>API Key
+        <input id="aiKey" class="text-input" type="password" value="" placeholder="${a.hasKey ? '已保存（留空则保持不变）' : 'sk-...'}" autocomplete="off">
+      </label>
+      <label class="check"><input id="aiEnabled" type="checkbox" ${a.switchedOn!==false ? 'checked' : ''}> 启用 AI</label>
+      <div class="set-status">当前：${a.enabled ? '已配置 · ' + esc(a.model) : '未接入（本地规则运行）'} · 本次已调用 ${a.calls || 0} 次${a.lastError ? ' · 最近错误：' + esc(a.lastError) : ''}</div>
+      <div class="modal-foot">
+        <button class="ghost-btn" data-act="aiClear">清除密钥</button>
+        <button class="ghost-btn" data-act="probe">保存并测试连接</button><button class="primary-btn" data-act="saveConfig">保存</button>
+      </div>
+      <button class="ghost-btn" data-act="quitGame">保存并退出游戏</button>
+      <p class="set-small">密钥明文保存在本机，EXE 使用 %LOCALAPPDATA%/ShenShuoSandbox04/config.json。测试会向上述接口发一条简短请求，可能产生少量费用。</p>
+    </div>
+    ${(S && S.started) ? `<hr class="sep">
+    <div class="set-block">
+      <div class="set-danger-title">重新创世</div>
+      <p class="set-note">放弃当前世界与存档，回到最初的提问。这个动作不能撤回。</p>
+      <button class="ghost-btn danger" data-act="askReset">新创一界</button>
+    </div>` : ''}
+  `, { kind: 'settings' });
+}
+
+async function saveConfig(test=false) {
+  const base_url = $('#aiBase').value.trim();
+  const model = $('#aiModel').value.trim();
+  const key = $('#aiKey').value.trim();
+  const enabled = $('#aiEnabled').checked;
+  try {
+    const r = await post('config', { base_url, model, key, enabled });
+    if (S) S.ai = r.ai;
+    hudCache = '';
+    if(test && !r.ai.enabled){toast('请填写密钥并勾选启用 AI。');return;}
+    if(test){
+      const status=$('.set-status'), keyField=$('#aiKey');
+      if(keyField){keyField.value='';keyField.placeholder=r.ai.hasKey?'已保存（留空则保持不变）':'请填写密钥';}
+      if(status)status.textContent='配置已保存，正在测试…';
+      const result=await post('probe');
+      if(status)status.textContent=result.message;
+      if(S)S.ai=result.ai;
+      toast(result.message);
+      return;
+    }
+    closeModal();
+    if (S && S.started) renderHud();
+    toast(r.ai.enabled ? '已保存配置，尚未测试连接' : '已保存（AI 未启用）');
+  } catch (e) { /* toast 已提示 */ }
+}
+
+async function aiClear() {
+  const base_url = $('#aiBase').value.trim() || 'https://api.deepseek.com';
+  const model = $('#aiModel').value.trim() || 'deepseek-flash';
+  try {
+    const r = await post('config', { base_url, model, clear_key: true, enabled: false });
+    if (S) S.ai = r.ai;
+    hudCache = '';
+    closeModal();
+    if (S && S.started) renderHud();
+    toast('密钥已清除');
+  } catch (e) { /* toast 已提示 */ }
+}
+
+function askReset() {
+  openModal(`
+    <div class="modal-head">
+      <div><div class="modal-kicker">重新创世</div><h3>确定放弃这个世界？</h3></div>
+      <button class="x" data-act="closeModal" aria-label="关闭">✕</button>
+    </div>
+    <p class="q-reason">当前存档会被清空，河湾会重新回到一片没有名字的荒野。这个动作不能撤回。</p>
+    <div class="modal-foot">
+      <button class="ghost-btn" data-act="closeModal">再想想</button>
+      <button class="primary-btn" data-act="doReset">新创一界</button>
+    </div>
+  `, { kind: 'resetConfirm' });
+}
+
+async function doReset() {
+  try {
+    const res = await post('reset', {});
+    closeModal();
+    pos = {};
+    selectedId = null;
+    twistPick = null;
+    currentPreview = null;
+    currentToken = null;
+    pendingFlow = null;
+    cardCache = { id: null, html: '' };
+    hudCache = '';
+    clearNotices();
+    noticeInit = false;
+    S = null;
+    entryOpen = false;
+    entryStep = 1;
+    entryMode = null;
+    applyState(res);
+    toast('世界重新归于寂静');
+  } catch (e) { /* toast 已提示 */ }
+}
+
+/* ------------------------------------------------------------------ 点击事件总控 */
+const ACTIONS = {
+  chooseMode(el) { entryMode = el.dataset.v; entryStep = 2; renderEntry(); },
+  entryBack() { entryStep = 1; renderEntry(); },
+  entryStart() { startWorld(); },
+  speed(el) {
+    prayerSpeed=0;
+    post('speed', { value: Number(el.dataset.v) }).then(applyState).catch(() => {});
+  },
+  prayers() { pauseWorld('已暂停时间，可以慢慢看这些祈祷。'); showPrayers(); },
+  roster() { pauseWorld(); showRoster(); },
+  civ() { pauseWorld();showCiv(); },
+  settings() { showSettings(); },
+  closeModal() { closeModal(); },
+  closeSubModal() { closeSubModal(); },
+  flowCancel() { flowCancel(); },
+  confirmDecree() { confirmDecree(); },
+  qAnswer(el) { submitAnswer(el.dataset.v); },
+  qTextSubmit() { submitTextAnswer(); },
+  closeCard() { selectedId = null; twistPick = null; updateCard(); updateHint(); },
+  selectPerson(el) { selectPerson(el.dataset.id); },
+  openPerson(el) { selectPerson(el.dataset.id); hideCtx(); },
+  openPersonFromModal(el) { closeModal(); selectPerson(el.dataset.id); },
+  pickTarget(el) { pickTarget(el.dataset.id); },
+  cancelTwistPick() { twistPick = null; pendingTwist = null; updateCard(); updateHint(); },
+  actTwist(el) {
+    const p = S.people.find(x => x.id === el.dataset.id);
+    if (!p) return;
+    if (p.isChild) { toast('TA还是个孩子，这份权柄落不下去。'); return; }
+    twistPick = { source: p.id };
+    pendingTwist = null;
+    updateCard();
+    updateHint();
+    toast('选择要让他/她爱上谁：点地图上的小人，或右侧关系里的人');
+  },
+  actBless(el) { pendingAbility = { person: el.dataset.id }; openBlessModal(); },
+  actDream(el) { pendingDream = { person: el.dataset.id }; openDreamModal(); },
+  actResurrect(el) { startIntent({ action: 'resurrect', person: el.dataset.id }); },
+  chooseLayer(el) {
+    if (!pendingTwist) return;
+    const t = pendingTwist;
+    pendingTwist = null;
+    twistPick = null;
+    closeModal();
+    updateCard();
+    updateHint();
+    startIntent({ action: 'twist_love', person: t.person, target: t.target, layer: el.dataset.v });
+  },
+  chooseAbility(el) {
+    if (!pendingAbility) return;
+    const person = pendingAbility.person;
+    pendingAbility = null;
+    closeModal();
+    startIntent({ action: 'bless', person, ability: el.dataset.v });
+  },
+  dreamSubmit() { dreamSubmit(); },
+  watch(el) {
+    post('watch', { id: el.dataset.id }).then(res => {
+      applyState(res);
+      const p = res.people.find(x => x.id === el.dataset.id);
+      if (p && p.watched) toast('你开始注视TA了。也许可以让TA说点什么。');
+    }).catch(() => {});
+  },
+  monologue(el) { requestMonologue(el.dataset.id); },
+  async probe(el){
+    if(!$('#aiEnabled').checked)return toast('请先勾选启用 AI。');
+    el.disabled=true;
+    try{await saveConfig(true)}finally{el.disabled=false}
+  },
+  saveConfig() { saveConfig(); },
+  aiClear() { aiClear(); },
+  async quitGame() {
+    if(!confirm('保存当前世界并关闭本地游戏服务？'))return;
+    try {
+      await post('quit');
+      gameExited=true; S=null;
+      document.body.innerHTML='<div class="entry-inner"><h2>世界已保存，游戏已退出</h2><p>可以关闭此页。下次双击程序即可继续。</p></div>';
+      window.stop();
+    }catch{}
+  },
+  askReset() { askReset(); },
+  doReset() { doReset(); },
+  ctxAltar() { const c = ctxInfo; hideCtx(); if (c) startIntent({ action: 'build_altar', tile: [c.x, c.y] }); },
+  ctxTerraform() { const c = ctxInfo; hideCtx(); if (c) openShapeModal([c.x, c.y]); },
+  ctxDisaster() { hideCtx(); openDisasterModal(); },
+  ctxRain() { hideCtx(); startIntent({ action: 'rain' }); },
+  ctxHarvest() { hideCtx(); startIntent({ action: 'harvest' }); },
+  chooseShape(el) {
+    const tile = pendingShape;
+    pendingShape = null;
+    closeModal();
+    if (tile) startIntent({ action: 'terraform', shape: el.dataset.v, tile });
+  },
+  chooseDisaster(el) {
+    pendingDisaster = null;
+    closeModal();
+    startIntent({ action: 'disaster', disaster: el.dataset.v });
+  },
+  closeCtx() { hideCtx(); },
+};
+
+function pickTarget(id) {
+  if (!twistPick || !S) return;
+  const source = twistPick.source;
+  if (id === source) { toast('不能选同一个人。'); return; }
+  const p = S.people.find(x => x.id === id);
+  if (!p || !p.alive) { toast('请选一个活着的人。'); return; }
+  pendingTwist = { person: source, target: id };
+  openLayerModal();
+}
+
+document.addEventListener('click', e => {
+  if (e.target.classList && e.target.classList.contains('overlay')) {
+    closeModalSafe();
+    return;
+  }
+  if (e.target.id === 'map') {
+    onCanvasClick(e);
+    return;
+  }
+  const el = e.target.closest ? e.target.closest('[data-act]') : null;
+  if (!el) {
+    if (!(e.target.closest && (e.target.closest('#ctxmenu') || e.target.closest('#card')))) hideCtx();
+    return;
+  }
+  const fn = ACTIONS[el.dataset.act];
+  if (fn) {
+    e.preventDefault();
+    fn(el);
+  }
+});
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') {
+    if (!$('#ctxmenu').hidden) { hideCtx(); return; }
+    if (modalKind) { closeModalSafe(); return; }
+    if (twistPick) { twistPick = null; pendingTwist = null; updateCard(); updateHint(); return; }
+    if (selectedId) { selectedId = null; updateCard(); updateHint(); return; }
+  }
+});
+
+/* ------------------------------------------------------------------ 画布：像素世界 */
+const cv = $('#map');
+const ctx = cv.getContext('2d');
+ctx.imageSmoothingEnabled = false;
+
+function startCanvas() {
+  if (rafStarted) return;
+  rafStarted = true;
+  lastFrameT = performance.now();
+  requestAnimationFrame(frame);
+}
+
+function frame(now) {
+  if(gameExited)return;
+  requestAnimationFrame(frame);
+  if (!S || !S.started || $('#game').hidden) { lastFrameT = now; return; }
+  const dt = Math.min(0.1, (now - lastFrameT) / 1000);
+  lastFrameT = now;
+  for (const id in pos) {
+    const q = pos[id];
+    const k = Math.min(1, dt * 9);
+    q.x += (q.tx - q.x) * k;
+    q.y += (q.ty - q.y) * k;
+  }
+  drawWorld(now);
+}
+
+function hash2(x, y) {
+  let n = (Math.imul(x, 374761393) + Math.imul(y, 668265263)) ^ (x << 5);
+  n = Math.imul(n ^ (n >>> 13), 1274126177) >>> 0;
+  return (n % 1000) / 1000;
+}
+
+function baseGrass(g, ox, oy, h) {
+  g.fillStyle = h < 0.33 ? C.grass : (h < 0.66 ? C.grass2 : C.grass);
+  g.fillRect(ox, oy, T, T);
+}
+function drawTile(g, x, y, type, now) {
+  const ox = x * T, oy = y * T, h = hash2(x, y);
+  if (type === 0) {
+    baseGrass(g, ox, oy, h);
+    g.fillStyle = C.grass3;
+    if (h > 0.15) g.fillRect(ox + 4 + ((h * 21) | 0) % 18, oy + 6 + ((h * 53) | 0) % 20, 4, 4);
+    if (h < 0.12) { g.fillStyle = '#d9b97c'; g.fillRect(ox + 18, oy + 20, 4, 4); }
+    else if (h > 0.9) { g.fillStyle = '#b58bd0'; g.fillRect(ox + 10, oy + 10, 4, 4); }
+  } else if (type === 1) {
+    g.fillStyle = C.water; g.fillRect(ox, oy, T, T);
+    const ph = now / 620 + x * 0.7 + y * 0.45;
+    const wx = ((Math.sin(ph) + 1) * 5) | 0;
+    g.fillStyle = C.water2;
+    g.fillRect(ox + 4 + wx % 8, oy + 8, 10, 4);
+    g.fillRect(ox + 16 - wx % 6, oy + 21, 8, 4);
+    if (((x + y + ((now / 900) | 0)) % 5) === 0) { g.fillStyle = C.water3; g.fillRect(ox + 10, oy + 14, 8, 4); }
+  } else if (type === 2) {
+    g.fillStyle = h < 0.5 ? C.sand : C.sand2; g.fillRect(ox, oy, T, T);
+    g.fillStyle = C.sandDark;
+    g.fillRect(ox + 6 + ((h * 31) | 0) % 14, oy + 8 + ((h * 71) | 0) % 16, 4, 4);
+    g.fillRect(ox + 20 - ((h * 17) | 0) % 10, oy + 22, 4, 4);
+  } else if (type === 3) {
+    baseGrass(g, ox, oy, h);
+    g.fillStyle = C.trunk; g.fillRect(ox + 12, oy + 18, 8, 10);
+    g.fillStyle = C.tree;
+    g.fillRect(ox + 8, oy, 16, 4); g.fillRect(ox + 4, oy + 4, 24, 4);
+    g.fillRect(ox, oy + 8, 32, 8); g.fillRect(ox + 4, oy + 16, 24, 4);
+    g.fillStyle = C.tree2;
+    g.fillRect(ox + 8, oy + 4, 8, 4); g.fillRect(ox + 16, oy + 8, 8, 4); g.fillRect(ox + 4, oy + 12, 8, 4);
+    g.fillStyle = C.treeHi;
+    g.fillRect(ox + 8, oy + 8, 4, 4); g.fillRect(ox + 20, oy + 12, 4, 4);
+  } else if (type === 4) {
+    g.fillStyle = C.camp; g.fillRect(ox, oy, T, T);
+    g.fillStyle = C.camp2;
+    g.fillRect(ox + 4 + ((h * 13) | 0) % 8, oy + 6 + ((h * 37) | 0) % 8, 4, 4);
+    g.fillStyle = C.camp3;
+    g.fillRect(ox + 20 - ((h * 11) | 0) % 6, oy + 22, 6, 4);
+    if (x === CAMP[0] && y === CAMP[1]) {
+      const f = ((now / 130) | 0) % 3;
+      g.fillStyle = 'rgba(8,6,4,.35)'; g.fillRect(ox + 14, oy + 18, 10, 10);
+      g.fillStyle = '#6b4a2e'; g.fillRect(ox + 7, oy + 23, 18, 4);
+      g.fillStyle = '#8a5d38'; g.fillRect(ox + 10, oy + 19, 12, 4);
+      g.fillStyle = '#f08a3c'; g.fillRect(ox + 12, oy + 13 - (f === 0 ? 2 : 0), 8, 9);
+      g.fillStyle = '#ffcf6b'; g.fillRect(ox + 14, oy + 12 + (f === 1 ? 2 : 0), 4, 8);
+      g.fillStyle = '#fff3c9'; g.fillRect(ox + 14, oy + 18, 4, 4);
+    }
+  } else if (type === 5) {
+    g.fillStyle = C.field; g.fillRect(ox, oy, T, T);
+    g.fillStyle = C.field2;
+    for (let i = 0; i < 4; i++) g.fillRect(ox + 4, oy + 5 + i * 7, 24, 3);
+    g.fillStyle = C.crop;
+    for (let i = 0; i < 3; i++) if (hash2(x * 3 + i, y) > 0.35) g.fillRect(ox + 6 + i * 8, oy + 4 + i * 3 + (i % 2), 3, 3);
+  } else if (type === 6) {
+    baseGrass(g, ox, oy, h);
+    g.fillStyle = C.hutWall; g.fillRect(ox + 4, oy + 14, 24, 14);
+    g.fillStyle = C.trunk; g.fillRect(ox + 12, oy + 20, 8, 8);
+    g.fillStyle = C.hutRoof;
+    g.fillRect(ox + 12, oy, 8, 4); g.fillRect(ox + 8, oy + 4, 16, 4);
+    g.fillRect(ox + 4, oy + 8, 24, 4); g.fillRect(ox, oy + 12, 32, 4);
+    g.fillStyle = C.hutRoof2;
+    g.fillRect(ox + 8, oy + 4, 8, 2); g.fillRect(ox + 16, oy + 10, 10, 2);
+    g.fillStyle = C.window; g.fillRect(ox + 18, oy + 18, 6, 6);
+  } else if (type === 7) {
+    baseGrass(g, ox, oy, h);
+    g.fillStyle = C.stoneDark; g.fillRect(ox + 4, oy + 24, 24, 6);
+    g.fillStyle = C.stone; g.fillRect(ox + 6, oy + 20, 20, 6);
+    g.fillStyle = C.stoneLight; g.fillRect(ox + 12, oy + 11, 8, 11);
+    g.fillStyle = C.stone; g.fillRect(ox + 8, oy + 8, 16, 4);
+    const f = ((now / 170) | 0) % 2;
+    g.fillStyle = '#f3c56b'; g.fillRect(ox + 14, oy + 1 + (f ? 2 : 0), 4, 7);
+    g.fillStyle = '#fff0c2'; g.fillRect(ox + 14, oy + 4 + (f ? 2 : 0), 4, 3);
+    g.fillStyle = C.gold; g.fillRect(ox + 13, oy + 19, 6, 4);
+  } else if (type === 8) {
+    baseGrass(g, ox, oy, h);
+    g.fillStyle = 'rgba(0,0,0,.3)'; g.fillRect(ox + 8, oy + 26, 18, 4);
+    g.fillStyle = '#8d99a6'; g.fillRect(ox + 10, oy + 10, 12, 16); g.fillRect(ox + 12, oy + 6, 8, 4);
+    g.fillStyle = '#5f6b78'; g.fillRect(ox + 15, oy + 12, 3, 11); g.fillRect(ox + 12, oy + 15, 9, 3);
+  } else if (type === 9) {
+    g.fillStyle = '#3a4756'; g.fillRect(ox, oy, T, T);
+    g.fillStyle = '#4c5b6d'; g.fillRect(ox + 12, oy + 2, 8, 4); g.fillRect(ox + 8, oy + 6, 16, 6);
+    g.fillRect(ox + 4, oy + 12, 24, 8); g.fillRect(ox, oy + 20, 32, 12);
+    g.fillStyle = '#68788c'; g.fillRect(ox + 14, oy + 6, 4, 4); g.fillRect(ox + 10, oy + 12, 6, 4); g.fillRect(ox + 20, oy + 16, 6, 4);
+    g.fillStyle = '#a8b6c8'; g.fillRect(ox + 14, oy + 2, 4, 4); g.fillRect(ox + 8, oy + 10, 4, 4);
+    g.fillStyle = '#2c3644'; g.fillRect(ox + 12, oy + 22, 8, 10);
+  }
+}
+
+function drawGlow(g, now) {
+  // 营火与祭坛的暖光
+  const gx = CAMP[0] * T + 16, gy = CAMP[1] * T + 16;
+  const r = 58 + 4 * Math.sin(now / 350);
+  const gr = g.createRadialGradient(gx, gy, 2, gx, gy, r);
+  gr.addColorStop(0, 'rgba(255,170,76,.22)');
+  gr.addColorStop(1, 'rgba(255,170,76,0)');
+  g.fillStyle = gr; g.fillRect(gx - r, gy - r, r * 2, r * 2);
+  for (const a of S.altars || []) {
+    const ax = a.x * T + 16, ay = a.y * T + 12;
+    const gr2 = g.createRadialGradient(ax, ay, 2, ax, ay, 42);
+    gr2.addColorStop(0, 'rgba(232,200,138,.22)');
+    gr2.addColorStop(1, 'rgba(232,200,138,0)');
+    g.fillStyle = gr2; g.fillRect(ax - 42, ay - 42, 84, 84);
+  }
+}
+
+function drawInventions(g, now) {
+  const inv = (S.steam && S.steam.inventions) || [];
+  for (const it of inv) {
+    const tx = it.tile[0] * T, ty = it.tile[1] * T;
+    if (it.key === '水车') {
+      const cx = tx + 16, cy = ty + 14, r = 11;
+      g.save(); g.translate(cx, cy);
+      g.fillStyle = '#3a2b20'; g.fillRect(-2, -2, 4, 18);
+      g.strokeStyle = '#8a6a44'; g.lineWidth = 3; g.beginPath(); g.arc(0, 0, r, 0, Math.PI * 2); g.stroke();
+      g.rotate(now / 900);
+      g.strokeStyle = '#d9b06c'; g.lineWidth = 2;
+      for (let i = 0; i < 4; i++) { g.rotate(Math.PI / 4); g.beginPath(); g.moveTo(-r, 0); g.lineTo(r, 0); g.stroke(); }
+      g.restore();
+      g.fillStyle = 'rgba(220,235,245,.5)';
+      const st = ((now / 500) % 1);
+      g.fillRect(cx - 6, cy - 20 - st * 12, 4, 4);
+      g.fillRect(cx + 4, cy - 24 - ((st + 0.5) % 1) * 12, 4, 4);
+    } else if (it.key === '灯') {
+      const cx = tx + 16, cy = ty + 16;
+      g.fillStyle = '#3a2b20'; g.fillRect(cx - 2, cy - 4, 4, 16);
+      g.fillStyle = '#d9b06c'; g.fillRect(cx - 5, cy - 12, 10, 8);
+      g.fillStyle = '#fff0c2'; g.fillRect(cx - 2, cy - 10, 4, 4);
+      const r = 30 + 4 * Math.sin(now / 400);
+      const gr = g.createRadialGradient(cx, cy - 8, 2, cx, cy - 8, r);
+      gr.addColorStop(0, 'rgba(255,220,150,.35)'); gr.addColorStop(1, 'rgba(255,220,150,0)');
+      g.fillStyle = gr; g.fillRect(cx - r, cy - 8 - r, r * 2, r * 2);
+    } else if (it.key === '织机') {
+      const cx = tx + 2, cy = ty + 6;
+      g.fillStyle = '#4a3b30'; g.fillRect(cx, cy + 14, 28, 4);
+      g.fillStyle = '#6d5946'; g.fillRect(cx + 2, cy + 2, 4, 16); g.fillRect(cx + 22, cy + 2, 4, 16);
+      g.fillStyle = '#8a755c'; g.fillRect(cx + 4, cy + 5, 20, 6);
+      const sh = (Math.sin(now / 300) + 1) / 2;
+      g.fillStyle = '#e8c88a'; g.fillRect(cx + 6 + sh * 14, cy + 6, 4, 4);
+    }
+  }
+}
+
+function drawWeather(g, now) {
+  const w = S.weather || {};
+  if (S.day < (w.drought_until || 0)) {
+    g.fillStyle = 'rgba(214,150,60,.10)'; g.fillRect(0, 0, CW, CH);
+    for (let y = 0; y < MH; y++) {
+      for (let x = 0; x < MW; x++) {
+        if (S.map.tiles[y][x] === 5) {
+          g.fillStyle = 'rgba(90,70,40,.55)';
+          g.fillRect(x * T + 4, y * T + 8, 24, 3);
+          g.fillRect(x * T + 10, y * T + 18, 16, 3);
+        }
+      }
+    }
+  }
+  if (S.day < (w.flood_until || 0)) {
+    for (let y = 0; y < MH; y++) {
+      for (let x = 0; x < MW; x++) {
+        const t = S.map.tiles[y][x];
+        if ([1, 3, 6, 7, 8, 9].includes(t)) continue;
+        let near = false;
+        for (let dy = -2; dy <= 2 && !near; dy++) {
+          for (let dx = -2; dx <= 2; dx++) {
+            const nx = x + dx, ny = y + dy;
+            if (nx >= 0 && nx < MW && ny >= 0 && ny < MH && S.map.tiles[ny][nx] === 1) { near = true; break; }
+          }
+        }
+        if (near) {
+          g.fillStyle = 'rgba(40,110,180,.42)'; g.fillRect(x * T, y * T, T, T);
+          const off = ((Math.sin(now / 500 + x + y) + 1) * 7) | 0;
+          g.fillStyle = 'rgba(150,200,240,.4)';
+          g.fillRect(x * T + off % 20, y * T + 12, 10, 3);
+        }
+      }
+    }
+  }
+  if (S.day < (w.plague_until || 0)) {
+    g.fillStyle = 'rgba(130,170,110,.06)'; g.fillRect(0, 0, CW, CH);
+    for (let i = 0; i < 18; i++) {
+      const x = (i * 173 + Math.sin(now / 3000 + i) * 40) % CW;
+      const y = (i * 97 + ((now / 40) % CH)) % CH;
+      g.fillStyle = 'rgba(170,200,150,.10)'; g.fillRect(x, y, 6, 6);
+    }
+  }
+}
+
+function personPos(id) {
+  const p = S.people.find(x => x.id === id);
+  if (!p) return null;
+  const q = pos[id] || { x: p.x, y: p.y };
+  return { x: q.x * T + T / 2, y: q.y * T + T / 2 };
+}
+
+function drawHeart(g, x, y, r, color, scale = 1) {
+  g.save(); g.translate(x, y); g.scale(scale, scale);
+  g.fillStyle = color; g.beginPath();
+  g.moveTo(0, r * 0.85);
+  g.bezierCurveTo(-r * 1.5, -r * 0.15, -r * 0.65, -r * 1.25, 0, -r * 0.35);
+  g.bezierCurveTo(r * 0.65, -r * 1.25, r * 1.5, -r * 0.15, 0, r * 0.85);
+  g.fill(); g.restore();
+}
+function drawStar(g, x, y, r, color) {
+  g.save(); g.translate(x, y); g.fillStyle = color; g.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const rr = i % 2 ? r * 0.45 : r;
+    const a = -Math.PI / 2 + i * Math.PI / 5;
+    g.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
+  }
+  g.closePath(); g.fill(); g.restore();
+}
+
+function drawFx(g, now) {
+  for (const f of S.fx || []) {
+    if (f.kind === 'twist' && f.a && f.b) {
+      const a = personPos(f.a), b = personPos(f.b);
+      if (!a || !b) continue;
+      const pulse = 0.5 + 0.28 * Math.sin(now / 300);
+      g.save();
+      g.strokeStyle = `rgba(224,138,157,${pulse})`; g.lineWidth = 3;
+      g.setLineDash([8, 6]); g.lineDashOffset = -now / 60;
+      g.beginPath(); g.moveTo(a.x, a.y - 10); g.lineTo(b.x, b.y - 10); g.stroke();
+      g.restore();
+      drawHeart(g, (a.x + b.x) / 2, (a.y + b.y) / 2 - 20, 9, '#f19bb0', 1 + 0.08 * Math.sin(now / 250));
+    } else if (f.kind === 'pray' && f.a) {
+      const p = personPos(f.a); if (!p) continue;
+      const pulse = 0.5 + 0.4 * Math.sin(now / 280);
+      g.save(); g.strokeStyle = `rgba(232,200,138,${pulse})`; g.lineWidth = 2;
+      g.beginPath(); g.arc(p.x, p.y - 6, 24 + 3 * Math.sin(now / 280), 0, Math.PI * 2); g.stroke(); g.restore();
+    } else if (f.kind === 'hearts' && f.a && f.b) {
+      const a = personPos(f.a), b = personPos(f.b); if (!a || !b) continue;
+      for (let i = 0; i < 3; i++) {
+        const ph = ((now / 900 + i * 0.33) % 1);
+        drawHeart(g, (a.x + b.x) / 2 + Math.sin(ph * 6 + i) * 10, (a.y + b.y) / 2 - 24 - ph * 26, 5, `rgba(241,155,176,${1 - ph})`, 1);
+      }
+    } else if (['bless', 'resurrect', 'dream'].includes(f.kind) && f.a) {
+      const p = personPos(f.a); if (!p) continue;
+      for (let i = 0; i < 6; i++) {
+        const ang = (i / 6) * Math.PI * 2 + now / 900;
+        const rr = 20 + 4 * Math.sin(now / 280 + i);
+        g.fillStyle = f.kind === 'dream' ? 'rgba(160,190,240,.8)' : 'rgba(244,220,174,.85)';
+        g.fillRect(p.x + Math.cos(ang) * rr - 2, p.y - 8 + Math.sin(ang) * rr - 2, 4, 4);
+      }
+    } else if (f.kind === 'harvest' && f.tile) {
+      for (let i = 0; i < 8; i++) {
+        const ph = ((now / 1100 + i * 0.13) % 1);
+        const x = (f.tile[0] + (i % 4) - 1.5) * T + 16 + Math.sin(i * 3) * 10;
+        const y = (f.tile[1] + ((i / 4) | 0) - 0.5) * T - ph * 18;
+        g.fillStyle = `rgba(244,210,130,${0.85 - ph * 0.7})`;
+        g.fillRect(x, y, 4, 4);
+      }
+    } else if (f.kind === 'altar' && f.tile) {
+      const x = f.tile[0] * T + 16, y = f.tile[1] * T + 16;
+      const pulse = 0.4 + 0.35 * Math.sin(now / 300);
+      g.save(); g.strokeStyle = `rgba(232,200,138,${pulse})`; g.lineWidth = 2;
+      g.beginPath(); g.arc(x, y, 20 + 4 * Math.sin(now / 300), 0, Math.PI * 2); g.stroke(); g.restore();
+    } else if (f.kind === 'death' && f.tile) {
+      const x = f.tile[0] * T + 16, y = f.tile[1] * T + 16;
+      g.strokeStyle = 'rgba(200,200,200,.35)'; g.lineWidth = 2;
+      g.beginPath(); g.arc(x, y, 14, 0, Math.PI * 2); g.stroke();
+    }
+  }
+}
+
+function drawPreview(g, now) {
+  const hl = currentPreview && currentPreview.highlight;
+  if (!hl) return;
+  const pulse = 0.5 + 0.4 * Math.sin(now / 260);
+  if (hl.person) {
+    const p = personPos(hl.person);
+    if (p) {
+      g.save(); g.strokeStyle = `rgba(232,200,138,${pulse})`; g.lineWidth = 3;
+      g.beginPath(); g.arc(p.x, p.y - 6, 22, 0, Math.PI * 2); g.stroke(); g.restore();
+    }
+  }
+  if (hl.target) {
+    const b = personPos(hl.target);
+    if (b) {
+      g.save(); g.strokeStyle = `rgba(224,138,157,${pulse})`; g.lineWidth = 3;
+      g.beginPath(); g.arc(b.x, b.y - 6, 22, 0, Math.PI * 2); g.stroke(); g.restore();
+      const a = hl.person && personPos(hl.person);
+      if (a) {
+        g.save(); g.strokeStyle = 'rgba(224,138,157,.85)'; g.lineWidth = 4;
+        g.beginPath(); g.moveTo(a.x, a.y - 10); g.lineTo(b.x, b.y - 10); g.stroke(); g.restore();
+        drawHeart(g, (a.x + b.x) / 2, (a.y + b.y) / 2 - 18, 8, '#f19bb0', 1 + 0.06 * Math.sin(now / 250));
+      }
+    }
+  }
+  if (hl.tile) {
+    const area = hl.area || 1;
+    const tx = hl.tile[0] * T + 16, ty = hl.tile[1] * T + 16;
+    const half = area * T / 2;
+    g.save(); g.strokeStyle = `rgba(232,200,138,${pulse})`; g.lineWidth = 3;
+    if (area > 1) {
+      g.fillStyle = `rgba(232,200,138,${0.08 + 0.05 * Math.sin(now / 260)})`;
+      g.fillRect(tx - half + 2, ty - half + 2, half * 2 - 4, half * 2 - 4);
+    }
+    g.strokeRect(tx - half + 2, ty - half + 2, half * 2 - 4, half * 2 - 4);
+    g.restore();
+  }
+}
+
+function aliveBelow(p){
+  return S.people.some(q=>q.alive&&q.id!==p.id&&Math.abs(q.x-p.x)<.82&&q.y>p.y&&q.y-p.y<1.9);
+}
+function drawPerson(g, p, now) {
+  const q = pos[p.id] || { x: p.x, y: p.y };
+  const cx = q.x * T + T / 2;
+  const feetY = q.y * T + T * 0.86;
+  const child = p.isChild;
+  const sc = child ? 0.74 : 1;
+  const isSel = selectedId === p.id || S.visit?.id===p.id;
+  const isHover = hoverId === p.id;
+  const isPick = twistPick && twistPick.source !== p.id;
+
+  g.save();
+  g.translate(cx, feetY);
+  g.scale(sc, sc);
+  g.fillStyle = 'rgba(0,0,0,.38)';
+  g.beginPath(); g.ellipse(0, 2, 12, 5, 0, 0, Math.PI * 2); g.fill();
+  if (isSel || isHover || isPick) {
+    g.strokeStyle = isPick ? 'rgba(224,138,157,.9)' : isSel ? 'rgba(232,200,138,.95)' : 'rgba(255,255,255,.45)';
+    g.lineWidth = 2;
+    g.beginPath(); g.ellipse(0, 2, 16, 8, 0, 0, Math.PI * 2); g.stroke();
+  }
+  const female = p.sex === 'f';
+  const robe = S.visit?.id===p.id?'#2d756a':female ? '#a55d76' : '#4d719b';
+  const robeHi = S.visit?.id===p.id?'#75bd98':female ? '#c47f97' : '#6d93bf';
+  const hair = female ? '#3a2a25' : '#2a2420';
+  g.fillStyle = '#2b2a30'; g.fillRect(-6, -8, 4, 8); g.fillRect(2, -8, 4, 8);
+  g.fillStyle = robe; g.fillRect(-8, -22, 16, 15);
+  g.fillStyle = robeHi; g.fillRect(-8, -22, 4, 15); g.fillRect(4, -22, 4, 4);
+  g.fillStyle = robeHi; g.fillRect(-10, -20, 3, 9); g.fillRect(7, -20, 3, 9);
+  g.fillStyle = C.skin; g.fillRect(-6, -34, 12, 12);
+  g.fillStyle = C.skin2; g.fillRect(-6, -24, 12, 2);
+  g.fillStyle = hair; g.fillRect(-7, -37, 14, 6); g.fillRect(-8, -34, 3, 9); g.fillRect(5, -34, 3, 9);
+  if (female) { g.fillRect(-9, -30, 3, 7); g.fillRect(6, -30, 3, 7); }
+  g.fillStyle = '#2a211d'; g.fillRect(-3, -29, 2, 2); g.fillRect(2, -29, 2, 2);
+  if (p.abilities && p.abilities.length) { g.fillStyle = C.gold; g.fillRect(-2, -44, 4, 4); }
+  g.restore();
+
+  const topY = feetY - (child ? 27 : 40);
+  if (p.prayer) {
+    const pulse = 1 + 0.08 * Math.sin(now / 220);
+    g.save(); g.translate(cx, topY - 8); g.scale(pulse, pulse);
+    g.fillStyle = 'rgba(232,200,138,.95)';
+    g.beginPath(); g.arc(0, 0, 10, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#241808'; g.font = 'bold 12px "Microsoft YaHei",sans-serif';
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText('祷', 0, 1);
+    g.restore();
+  } else if (p.sick) {
+    g.save(); g.translate(cx, topY - 8);
+    g.fillStyle = 'rgba(176,208,156,.95)';
+    g.beginPath(); g.arc(0, 0, 10, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#1d2a18'; g.font = 'bold 12px "Microsoft YaHei",sans-serif';
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText('病', 0, 1);
+    g.restore();
+  } else if (p.twists && p.twists.length) {
+    const aware = p.twists[p.twists.length - 1].layer === '情感';
+    drawHeart(g, cx, topY - 8, 7, aware ? '#f19bb0' : '#d67f95', 1 + 0.05 * Math.sin(now / 300));
+  }
+
+  if(S.visit && !isHover && aliveBelow(p))return;
+  g.font = '13px "Microsoft YaHei UI","Microsoft YaHei",sans-serif';
+  g.textAlign = 'center'; g.textBaseline = 'top';
+  const nameW = g.measureText(p.name).width;
+  if (p.watched) drawStar(g, cx - nameW / 2 - 10, feetY + 15, 4.5, C.gold);
+  g.lineWidth = 3; g.strokeStyle = 'rgba(4,7,11,.88)';
+  g.strokeText(p.name, cx, feetY + 8);
+  g.fillStyle = p.watched ? '#f3d9a4' : (isSel ? '#ffffff' : '#e8e3d6');
+  g.fillText(p.name, cx, feetY + 8);
+}
+
+function drawRain(g, now) {
+  g.save();
+  g.strokeStyle = 'rgba(160,195,235,.32)'; g.lineWidth = 1.6;
+  const tick = (now / 16) | 0;
+  for (let i = 0; i < 110; i++) {
+    const x = (i * 97 + tick * 13) % CW;
+    const y = (i * 53 + tick * 47) % CH;
+    g.beginPath(); g.moveTo(x, y); g.lineTo(x - 4, y + 13); g.stroke();
+  }
+  g.restore();
+}
+
+function drawWorld(now) {
+  const g = ctx;
+  g.fillStyle = '#0b131c';
+  g.fillRect(0, 0, CW, CH);
+  follow();
+  const scale=Math.round(cam.z*100)+'%';if($('#scale').textContent!==scale)$('#scale').textContent=scale;
+  g.save();g.scale(cam.z,cam.z);g.translate(-cam.x,-cam.y);
+  const tiles = S.map.tiles;
+  for (let y = Math.floor(cam.y/T); y < Math.min(MH,(cam.y+CH/cam.z)/T); y++) {
+    for (let x = Math.floor(cam.x/T); x < Math.min(MW,(cam.x+CW/cam.z)/T); x++) drawTile(g, x, y, tiles[y][x], now);
+  }
+  for(const m of S.land?.marks||[]){
+    if(m.policy!=='守护')continue;
+    for(const [x,y] of m.cells)if(tiles[y][x]===3){
+      g.fillStyle='#ffda70';g.fillRect(x*T+11,y*T+24,11,3);
+      g.fillRect(x*T+18,y*T+25,3,5);
+    }
+  }
+  drawGlow(g, now);
+  drawInventions(g, now);
+  drawWeather(g, now);
+  if(!S.visit)drawFx(g, now);
+  drawPreview(g, now);
+  const alive = S.people.filter(p => p.alive);
+  alive.sort((a, b) => {
+    const pa = pos[a.id] || a, pb = pos[b.id] || b;
+    return pa.y - pb.y;
+  });
+  for (const p of alive) {
+    if(S.visit && dist(p,selfPerson())>9) continue;
+    drawPerson(g,S.visit?{...p,watched:false,prayer:null,twists:[]}:p,now);
+  }
+  g.restore();
+  drawSpeech(g,alive);
+  if (S.weather && S.day < S.weather.rain_until) drawRain(g, now);
+  // 轻微的夜色暗角
+  const vg = g.createRadialGradient(CW / 2, CH / 2, CH * 0.42, CW / 2, CH / 2, CW * 0.72);
+  vg.addColorStop(0, 'rgba(0,0,0,0)');
+  vg.addColorStop(1, 'rgba(0,0,0,.34)');
+  g.fillStyle = vg; g.fillRect(0, 0, CW, CH);
+}
+
+/* ------------------------------------------------------------------ 画布交互 */
+function canvasPoint(e) {
+  const r = cv.getBoundingClientRect();
+  return {
+    x: cam.x+((e.clientX - r.left) / r.width) * CW/cam.z,
+    y: cam.y+((e.clientY - r.top) / r.height) * CH/cam.z,
+  };
+}
+function personAt(lx, ly) {
+  if (!S) return null;
+  let best = null, bestD = 1e9;
+  for (const p of S.people) {
+    if (!p.alive) continue;
+    const q = pos[p.id] || p;
+    const cx = q.x * T + T / 2, cy = q.y * T + T / 2;
+    const dx = lx - cx, dy = ly - cy;
+    if (Math.abs(dx) <= 18 && dy >= -24 && dy <= 22) {
+      const d = dx * dx + dy * dy;
+      if (d < bestD) { bestD = d; best = p; }
+    }
+  }
+  return best;
+}
+
+function onCanvasClick(e) {
+  if (!S || !S.started) return;
+  hideCtx();
+  const pt = canvasPoint(e);
+  if(dragged){dragged=false;return;}
+  const p = personAt(pt.x, pt.y);
+  if(S.visit){
+    if(p && dist(p,selfPerson())<=9) return p.id===S.visit.id?ACTIONS.near():meet(p);
+    return travel(Math.floor(pt.x/T),Math.floor(pt.y/T));
+  }
+  if (twistPick) {
+    if (p && p.alive) {
+      if (p.id === twistPick.source) { toast('不能选同一个人。'); return; }
+      pickTarget(p.id);
+    } else {
+      toast('请点一个活着的人。');
+    }
+    return;
+  }
+  if (p) { selectPerson(p.id); return; }
+  const tx = Math.floor(pt.x / T), ty = Math.floor(pt.y / T);
+  if (tx < 0 || tx >= MW || ty < 0 || ty >= MH) return;
+  const grave = S.people.find(q => !q.alive && q.grave && q.grave[0] === tx && q.grave[1] === ty);
+  if (grave) { selectPerson(grave.id); return; }
+  const type = S.map.tiles[ty][tx];
+  if(type===3){
+    const forest=[...S.land.marks].reverse().find(m=>m.policy&&m.cells.some(([x,y])=>x===tx&&y===ty));
+    if(forest)return showLand(forest.id);
+    toast('自然林 · 居民可自行来此伐木');return;
+  }
+  if ([0, 2, 4, 5].includes(type)) showCtx(e, tx, ty);
+}
+
+function showCtx(e, tx, ty) {
+  const wrap = $('#mapwrap');
+  const rect = wrap.getBoundingClientRect();
+  let px = e.clientX - rect.left + 10;
+  let py = e.clientY - rect.top + 10;
+  px = Math.max(6, Math.min(px, rect.width - 206));
+  py = Math.max(6, Math.min(py, rect.height - 230));
+  ctxInfo = { x: tx, y: ty };
+  const cost = a => {
+    if (S.mode === 'free') return '∞';
+    if (a === 'disaster') return '信 ' + Math.min(...Object.values(COST_DISASTER)) + ' 起';
+    if (a === 'terraform') return '信 ' + Math.min(...Object.values(COST_SHAPE)) + ' 起';
+    return '信 ' + COSTS[a];
+  };
+  const menu = $('#ctxmenu');
+  menu.innerHTML = `
+    <button class="ctx-btn" data-act="ctxAltar">在此建立祭坛<small>${cost('build_altar')}</small></button>
+    <button class="ctx-btn" data-act="ctxTerraform">改天换地于此…<small>${cost('terraform')}</small></button>
+    <button class="ctx-btn" data-act="ctxDisaster">降下天灾…<small>${cost('disaster')}</small></button>
+    <button class="ctx-btn" data-act="ctxRain">降下甘霖<small>${cost('rain')}</small></button>
+    <button class="ctx-btn" data-act="ctxHarvest">让土地丰收<small>${cost('harvest')}</small></button>
+    <button class="ctx-btn muted" data-act="closeCtx">离开</button>`;
+  menu.style.left = px + 'px';
+  menu.style.top = py + 'px';
+  menu.hidden = false;
+}
+function hideCtx() {
+  const menu = $('#ctxmenu');
+  if (menu) menu.hidden = true;
+}
+
+cv.addEventListener('mousemove', e => {
+  if (!S || !S.started) return;
+  const pt = canvasPoint(e);
+  const p = personAt(pt.x, pt.y);
+  hoverId = p ? p.id : null;
+  cv.style.cursor = p ? 'pointer' : (twistPick ? 'crosshair' : 'default');
+});
+cv.addEventListener('mouseleave', () => { hoverId = null; });
+cv.addEventListener('contextmenu', e => {
+  if(S?.visit){e.preventDefault();return;}
+  if (!S || !S.started || $(`#ctxmenu`).hidden === false) return;
+  const pt = canvasPoint(e);
+  const tx = Math.floor(pt.x / T), ty = Math.floor(pt.y / T);
+  if (tx < 0 || tx >= MW || ty < 0 || ty >= MH) return;
+  const type = S.map.tiles[ty][tx];
+  if ([0, 2, 4, 5, 7].includes(type)) {
+    e.preventDefault();
+    showCtx(e, tx, ty);
+  }
+});
+
+/* ------------------------------------------------------------------ 输入框 */
+$('#decreeBtn').addEventListener('click', sendDecree);
+$('#decreeInput').addEventListener('keydown', e => {
+  if (e.key === 'Enter' && !e.isComposing) {
+    e.preventDefault();
+    sendDecree();
+  }
+});
+
+/* ------------------------------------------------------------------ 启动 */
+renderEntry();
+poll();
+
+// 凡间视角
+let cam={x:0,y:0,z:1}, drag=null,dragged=false,route=0,moving=false;
+const selfPerson=()=>S.people.find(p=>p.id===S.visit.id);
+const dist=(p,q)=>Math.max(Math.abs(p.x-q.x),Math.abs(p.y-q.y));
+function follow(){
+  if(S.visit){
+    const p=pos[S.visit.id]||selfPerson();
+    cam.x=(p.x+.5)*T-CW/2/cam.z;cam.y=(p.y+.5)*T-CH/2/cam.z;
+  }
+  cam.x=Math.max(0,Math.min(MW*T-CW/cam.z,cam.x));
+  cam.y=Math.max(0,Math.min(MH*T-CH/cam.z,cam.y));
+}
+function zoom(f,pt){
+  const old=cam.z;
+  cam.z=Math.min(4,Math.max(S.visit?1.6:.5,old*f));
+  cam.x+=(pt?pt.x-cam.x:CW/2/old)*(1-old/cam.z);
+  cam.y+=(pt?pt.y-cam.y:CH/2/old)*(1-old/cam.z);
+  follow();hideCtx();
+}
+cv.addEventListener('wheel',e=>{e.preventDefault();zoom(e.deltaY>0?.84:1.19,canvasPoint(e))},{passive:false});
+cv.addEventListener('pointerdown',e=>{
+  dragged=false;
+  if(!S.visit && !e.button)drag=[e.clientX,e.clientY,cam.x,cam.y];
+});
+window.addEventListener('pointermove',e=>{
+  if(!drag)return;
+  const dx=drag[0]-e.clientX,dy=drag[1]-e.clientY;
+  if(Math.abs(dx)+Math.abs(dy)>4)dragged=true;
+  if(dragged){
+    cam.x=drag[2]+dx*CW/cv.clientWidth/cam.z;
+    cam.y=drag[3]+dy*CH/cv.clientHeight/cam.z;
+    follow();hideCtx();
+  }
+});
+window.addEventListener('pointerup',()=>drag=null);
+function panel(title,body,sub='神说 · 人间'){
+  ++route;
+  openModal('<div class="modal-head"><div><div class="modal-kicker">'+esc(sub)+'</div><h3>'+esc(title)+'</h3></div><button class="x" data-act="closeModal">✕</button></div><div class="earth">'+body+'</div>',{kind:'earth'});
+}
+function choices(items,act){
+  return items.map(([id,title,desc])=>'<button class="path" data-act="'+act+'" data-id="'+escAttr(id)+'">'+esc(title)+'<small>'+esc(desc)+'</small></button>').join('');
+}
+async function changeView(action,b){
+  try{
+    const res=await post(action,b);closeModal();applyState(res);
+    if(res.visit)toast('已降临 · 点击附近的人或按 E 交谈');
+  }catch{}
+}
+async function travel(x,y){
+  const n=++route;
+  while(n===route && S.visit && !modalKind){
+    if(moving){await new Promise(r=>setTimeout(r,35));continue;}
+    moving=true;
+    try{
+      const s=await post('walk',{x,y});applyState(s);
+      if(!s.visit || (selfPerson().x===x && selfPerson().y===y))break;
+    }catch{break;}finally{moving=false;}
+    await new Promise(r=>setTimeout(r,125));
+  }
+}
+document.addEventListener('keydown',e=>{
+  if(!S?.visit||modalKind||e.target.matches('input,textarea,select'))return;
+  const k=e.key.toLowerCase(), p=selfPerson();
+  if(k==='e')return ACTIONS.near();
+  const v=({a:[-1,0],d:[1,0],w:[0,-1],s:[0,1],arrowleft:[-1,0],arrowright:[1,0],arrowup:[0,-1],arrowdown:[0,1]})[k];
+  if(v){e.preventDefault();if(!moving) travel(Math.round(p.x)+v[0],Math.round(p.y)+v[1]);}
+});
+document.addEventListener('change',e=>{
+  if(e.target.name==='origin')$('[data-act=entryStart]').textContent=e.target.value==='foreign'?'进入第五年':'落名，世界开始';
+});
+async function meet(p){
+  if(dist(p,selfPerson())>3)return toast('请走到对方三格以内。');
+  pauseWorld();
+
+  panel(p.name,'<div id="lines">正在聆听…</div><form id="chatForm"><input maxlength="200" autocomplete="off" placeholder="你还记得从前的事吗？"><button class="primary-btn">说话</button></form>',
+    (p.id===S.visit.id?'意识深处':p.job)+' · 时间已暂停 · '+(S.ai.enabled?'AI 对话，故障时本地回应':'本地回应 · 可问爱、往事、神明'));
+  const form=$('#chatForm'), inp=form.querySelector('input'), btn=form.querySelector('button');
+  async function send(text){
+    btn.disabled=true;btn.textContent='聆听…';
+    try{
+      const r=await post('talk',{id:p.id,text});
+      if(!form.isConnected)return;
+      const log=$('#lines');
+      log.innerHTML=r.history.map(h=>'<div class="mine">'+esc(h.ask)+'</div><div class="them">'+esc(h.reply)+'<small>第 '+h.day+' 日 · '+esc(h.source)+'</small></div>').join('')||'<p>你们还没有说过话。</p>';
+      log.scrollTop=log.scrollHeight;inp.value='';inp.focus();
+    }catch{}finally{btn.disabled=false;btn.textContent='说话';}
+  }
+  form.onsubmit=e=>{e.preventDefault();if(inp.value.trim()&&!btn.disabled)send(inp.value);};
+  send('');
+}
+Object.assign(ACTIONS,{
+  zoomIn(){zoom(1.25)},zoomOut(){zoom(.8)},home(){cam={x:0,y:0,z:S.visit?2.4:1}},
+  descend(){
+    pauseWorld();
+    panel('以何身入世？',choices([['new','化身 · 远来的旅人','取一个新名字，亲自走入河湾。'],['host','附身 · 借一双眼睛','可选择是否让宿主感知你的存在。'],
+      ...S.sleepers.map(p=>[p.id,'唤醒 · '+p.name,'继续这段旅程。'])],'vessel'));
+  },
+  vessel(el){
+    const kind=el.dataset.id;
+    if(kind==='new')return panel('旅人的名字','<input id="vname" value="沈川" maxlength="12"><select id="vsex"><option value="m">男</option><option value="f">女</option></select><p>二十五岁，来自远方。凡人会记得你说过的话。</p><button class="primary-btn" data-act="incarnate">在营火旁醒来</button>');
+    if(kind==='host')return panel('借谁的眼睛？','<label><input type="checkbox" id="aware"> 让宿主感知我，并能在心中交谈</label>'+
+      choices(S.people.filter(p=>p.alive).map(p=>[p.id,p.name,p.job+' · '+p.age+' 岁']),kind));
+    changeView('enter',{kind:'wake',id:kind});
+  },
+  incarnate(){changeView('enter',{kind:'new',name:$('#vname').value,sex:$('#vsex').value})},
+  host(el){changeView('enter',{kind:'host',id:el.dataset.id,aware:$('#aware').checked})},
+
+  inner(){meet(selfPerson())},
+  near(){
+    pauseWorld();
+    panel('身边的人',choices(S.people.filter(p=>p.alive&&p.id!==S.visit.id&&dist(p,selfPerson())<=3).map(p=>[p.id,p.name,p.job]),'meet')||'三格之内无人，往营火旁走走吧。');
+  },
+  meet(el){meet(S.people.find(p=>p.id===el.dataset.id))},
+  depart(){
+    pauseWorld();
+    if(S.visit.kind==='host')return changeView('leave',{});
+    panel('离开以后',choices([['independent','赋予独立人格','留在河湾，自己决定日后的人生。'],['echo','延续旅人的生活','依照本地规则生活，倾向拜访最近谈过的人。'],['sleep','沉睡','时间停驻，下次可从降临菜单唤醒。'],['vanish','消散','身体永久消失，交谈过的人仍保有记忆。']],'fate'));
+  },
+  fate(el){changeView('leave',{fate:el.dataset.id})},
+  async archive(){
+    pauseWorld();
+    const r=await post('archive');
+    panel('河湾纪事',r.items.reverse().map(n=>'<div class="them"><small>第 '+n.day+' 日 · '+(n.kind==='history'?'史书':n.kind==='faith'?'讲章':'实录')+'</small>'+esc(n.text)+'</div>').join('')||'河湾还没有留下史书或讲章。',S.visit?'凡人所见 · 已暂停 · 关闭后点倍率继续':'实录与传述 · 已暂停 · 关闭后点倍率继续');
+  },
+  async journal(el){
+    pauseWorld();
+    const id=el.dataset.id;
+    const r=await post('journal',{id});
+    panel(S.people.find(p=>p.id===id).name+' · 生平',choices(r.kin,'journal')+(r.items.slice().reverse().map(m=>'<div class="mem"><span>第 '+m.day+' 日</span>'+esc(m.text)+'</div>').join('')||'尚无记录。'),'生平 · 已暂停 · 关闭后点倍率继续');
+  }
+});
+
+function dismissBtn(id){
+  return '<button class="wishX" data-act="dismiss" data-id="'+escAttr(String(id))+'" title="不回应这份祈祷" aria-label="不回应这份祈祷">×</button>';
+}
+async function silence(body){
+  try{
+    let s=await post('silence',body);
+    document.querySelectorAll('.kind-prayer').forEach(n=>n.remove());
+    if(modalKind==='prayers')closeModal();
+    const speed=prayerSpeed;
+    if(!s.prayers.length){
+      prayerSpeed=0;
+      if(speed && !s.speed && !modalKind)s=await post('speed',{value:speed});
+    }
+    applyState(s);
+    if(s.prayers.length)showPrayers();
+    toast(s.silent?'已保持沉默，祈祷不再打断时间':body.all===false?'恢复聆听':'这一次，你没有回答。');
+  }catch{}
+}
+Object.assign(ACTIONS,{
+  silent(){silence({all:!S.silent})},
+  dismiss(el){silence({id:el.dataset.id})}
+});
+function drawSpeech(g,people){
+  const boxes=[];
+  g.save();
+  g.font='bold 16px "Microsoft YaHei",sans-serif';
+  g.textAlign='left';g.textBaseline='middle';
+  for(const p of people){
+    const s=p.speech;
+    if(!s||s.until<S.day||(S.visit&&dist(selfPerson(),p)>6))continue;
+    const q=pos[p.id]||p,cx=((q.x+.5)*T-cam.x)*cam.z,cy=(q.y*T-cam.y)*cam.z;
+    if(cx<0||cx>CW||cy<0||cy>CH)continue;
+    const line=p.name+' · '+s.kind+'  '+s.text,w=g.measureText(line).width+28;
+    const x=Math.max(4,Math.min(CW-w-4,cx-w/2));
+    let y=Math.max(6,cy-60);
+    while(boxes.some(b=>Math.abs(y-b.y)<42&&x<b.x+b.w&&x+w>b.x))y+=44;
+    boxes.push({x,y,w});
+    g.beginPath();g.roundRect(x,y,w,36,10);
+    g.fillStyle='#111722ef';g.fill();g.strokeStyle=s.kind==='争执'?'#ed927e':'#efce96';g.stroke();
+    g.fillStyle='#fff2d8';g.fillText(line,x+14,y+18);
+  }
+  g.restore();
+}
+
+function showLand(focus){
+  pauseWorld();
+  const data=S.land;
+  const marks=data.marks.slice().reverse().sort((a,b)=>Number(b.id===focus)-Number(a.id===focus));
+  const rows=marks.map(m=>{
+    const pos=m.tile?' · '+m.tile.join(', ')+' · 余 '+m.cells.length+' 格':' · 余 '+(m.until-S.day)+' 日';
+    const policy=m.policy?'<div class="grove">'+['采伐','守护','荒野'].map(v=>'<button data-act="landPolicy" data-id="'+m.id+'" data-policy="'+v+'" class="hud-btn '+(m.policy===v?'descend':'')+'">'+v+'</button>').join('')+'</div>':'';
+    return '<section class="earthMark"><small>第 '+m.day+' 日'+pos+'</small><b>'+esc(m.kind)+'</b> <button class="link-btn" data-act="restoreLand" data-id="'+m.id+'">'+(m.tile?'修复地貌':'平息灾害')+'</button>'+policy+'</section>';
+  }).join('');
+  panel('神迹与林地', (data.undo?'<button class="primary-btn" data-act="undoLand">撤回最近一次改地或天灾</button><p>仅限当日。恢复施法前整个世界，包括生死、信仰和存粮。</p>':'')+
+    '<p>山湖满两年后逐年消退。修复地貌或平息灾害会保留已经发生的死亡、损失和记忆。</p>'+
+    '<p>近林可供采伐。守护林系有金绳，荒野无人经营。伐木四棵可成为伐木工。</p>'+
+    (rows||'<p>暂无可修复的神迹。</p>'),'河湾 · 木材 '+data.wood+' · 时间已暂停');
+}
+async function landAction(body){
+  try{
+    const s=await post('land',body);
+    applyState(s);
+    if(body.op==='policy')showLand(Number(body.id));
+    else if(body.op!=='release')closeModal();
+    toast(({release:'本心已归还',undo:'已回到施法前',restore:'神迹已收回',policy:'林地约定已更新'})[body.op]);
+  }catch{}
+}
+Object.assign(ACTIONS,{
+  land(){showLand()},
+  landPolicy(el){landAction({op:'policy',id:el.dataset.id,policy:el.dataset.policy})},
+  restoreLand(el){landAction({op:'restore',id:el.dataset.id})},
+  undoLand(){if(confirm('回到最近一次改地或天灾前？这会撤销该次施法后同日的其他变化。'))landAction({op:'undo'})},
+  release(el){landAction({op:'release',id:el.dataset.id})}
+});

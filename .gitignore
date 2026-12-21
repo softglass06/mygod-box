@@ -1,0 +1,17 @@
+__pycache__/
+*.pyc
+.qa/
+.build/
+data/
+data04/
+.env*
+**/config.json
+**/world*.json
+dist/*
+!dist/神说沙盒.exe
+/交接给Codex.md
+/docs/交接给Codex.md
+/docs/总结与改进方案.md
+/游玩说明.md
+/试玩指南0.4.md
+/试玩指南0.5.md
