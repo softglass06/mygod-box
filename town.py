@@ -115,6 +115,8 @@ def write(w,a):
             q['rumor']='听'+p['name']+'说，'+(notes[-1] if notes else '河湾的往事也有人写成书了。')
 
 def step(w,d,busy):
+    import wild
+    z=wild.init(w)
     t=data(w)
     if d%45==0 and w.get('wood',0)>=3:
         missing=next((k for k in COST if not any(a['kind']==k for a in t['sites'])),None)
@@ -148,9 +150,15 @@ def step(w,d,busy):
     miners=[p for p in W.alive_people(w) if p['id'] not in busy and p['state']!='pray'
         and p['id']!=(w.get('visit') or {}).get('id') and W.age_years(w,p)>=16
         and p['job'] not in ('神学家','史学家','伐木工','猎人','木匠','工匠','抄书人') and not W.is_sick(w,p)]
-    if 'worker' not in t and d%15==0 and miners and w['stockpile']>10 and t['stone']<60:
+    if not miners:
+        miners=[p for p in W.alive_people(w) if p['id'] not in busy and p['state']!='pray'
+            and p['id']!=(w.get('visit') or {}).get('id') and W.age_years(w,p)>=16 and not W.is_sick(w,p)]
+    if 'worker' not in t and d%15==0 and miners and w['stockpile']>10 and (t['stone']<60 or t['iron']<8):
         p=max(miners,key=lambda p:(p['job']=='矿工',p.get('mined',0),p['job']=='木匠'))
-        path=land.route(w,p,{tuple(t['mine'])})
+        goals={tuple(a[:2]) for a in z['rocks'] if a[2] and W.tile_at(w,*a[:2])==0 and not any(a[:2] in b['cells'] for b in t['sites'])}
+        if not goals:return
+        path=land.route(w,p,goals)
+        if path:t['mine']=list(path[0])
         if path:t['worker']=dict(pid=p['id'],route=path[1])
     if 'worker' not in t:return
     task=t['worker']
@@ -166,11 +174,15 @@ def step(w,d,busy):
         else:del t['worker']
         return
     del t['worker']
-    t['stone']+=3+bonus
+    rock=next((a for a in z['rocks'] if a[:2]==t['mine'] and a[2]),None)
+    if not rock or W.tile_at(w,*t['mine'])!=0:return
+    taken_amount=min(rock[2],3+bonus)
+    rock[2]-=taken_amount
+    t['stone']+=taken_amount
     t['iron']+=1+bonus
     p['mined']=p.get('mined',0)+1
     p['speech']=dict(kind='采矿',until=d+3,text='石缝里有铁！')
-    if p['mined']>=3 and p['job']!='矿工':
+    if p['mined']>=3 and p['job'] not in ('矿工','神学家','史学家','伐木工','猎人','木匠','工匠','抄书人'):
         p['job']='矿工'
         W.add_memory(p,d,'我能从石头的纹路认出铁矿，乡人叫我矿工。')
         W.add_notice(w,'vocation',p['name']+'成了矿工。',p['id'])

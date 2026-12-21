@@ -265,7 +265,7 @@ function renderEntry() {
   if (entryStep === 1) {
     el.innerHTML = `${stars}
       <div class="entry-inner">
-        <canvas id="orb"></canvas><div class="entry-brand">神 说</div><small class="edition">众生有灵 · 0.6</small>
+        <canvas id="orb"></canvas><div class="entry-brand">神 说</div><small class="edition">人间烟火 · 0.7</small>
         <div class="entry-sub">永恒之中，万物未生。</div>
         <div class="entry-question">你是否选择超脱世俗的一切，<br>凭自身度过永恒？</div>
         <div class="mode-cards">
@@ -347,27 +347,28 @@ function renderHud() {
   const ai = S.ai || {};
   const html = `
     <div class="hud-left">
-      <div class="brand">神说 <small class="edition">0.6</small></div>
+      <div class="brand">神说 <small class="edition">0.7</small></div>
       <div class="date">神历 <b>${S.year}</b> 年 · 第 ${S.dayOfYear} 日</div>
     </div>
     <div class="hud-mid">
       <div class="speeds">${sp}</div>
-      <div class="food-chip">存粮<b>${Math.floor(S.stockpile)}</b></div>
+      ${resources()}
     </div>
     <div class="hud-right">
+      <button class="hud-btn descend" data-act="descend">✦ 降临</button>
       ${faith}
-      <button class="hud-btn" data-act="town">营建</button><button class="hud-btn ${S.letters.length?'alert':''}" data-act="letters">来信 ${S.letters.length||''}</button>
+      <button class="hud-btn" data-act="focusList">★ 关注</button><button class="hud-btn ${S.letters.length?'alert':''}" data-act="letters">来信 ${S.letters.length||''}</button>
       <button class="hud-btn" data-act="land">神迹${S.land?.undo?" · 可撤回":""}</button>
-      <button class="hud-btn descend" data-act="descend">降临</button>
+
       <button class="hud-btn ${S.prayers.length ? 'alert' : ''}" data-act="prayers">${S.silent?'祈祷 · 静默':'祈祷'}${S.prayers.length ? `<i>${S.prayers.length}</i>` : ''}</button>
       <button class="hud-btn" data-act="roster">众生</button>
-      <button class="hud-btn" data-act="civ" title="职业、蒸汽造物与非凡能力">世道</button>
+      <button class="hud-btn" data-act="civ" title="职业、蒸汽造物与非凡能力">世道</button><button class="hud-btn" data-act="moreWorld">更多</button>
       <button class="hud-btn" data-act="settings" title="${ai.enabled ? 'AI 已配置：' + escAttr(ai.model) : 'AI 未接入：本地规则运行'}"><span class="ai-dot ${ai.enabled ? 'on' : ''}"></span>设置</button>
     </div>`;
   if(S.visit){
     if(hudCache==='visit'+S.visit.id+'-'+S.day+'-'+S.speed)return;
     const me=selfPerson();
-    $('#hud').innerHTML='<div class="hud-left">凡间 0.6 · '+esc(me.name)+'　神历 '+S.year+' 年 '+S.dayOfYear+' 日</div><div class="speeds">'+sp+'</div><div class="hud-right">'+(S.visit.aware?'<button class="hud-btn" data-act="inner">心中交谈</button>':'')+'<button class="hud-btn" data-act="archive">读史</button><button class="hud-btn" data-act="near">身边的人</button><button class="hud-btn" data-act="depart">离开凡间</button></div>';
+    $('#hud').innerHTML='<div class="hud-left">凡间 0.7 · '+esc(me.name)+'　神历 '+S.year+' 年 '+S.dayOfYear+' 日</div><div class="speeds">'+sp+'</div><div class="hud-right">'+(S.visit.aware?'<button class="hud-btn" data-act="inner">心中交谈</button>':'')+'<button class="hud-btn" data-act="archive">读史</button><button class="hud-btn" data-act="near">身边的人</button><button class="hud-btn" data-act="depart">离开凡间</button></div>';
     hudCache='visit'+S.visit.id+'-'+S.day+'-'+S.speed;return;
   }
   if (html !== hudCache) {
@@ -481,7 +482,7 @@ function updateCard() {
 function cardHtml(p) {
   const alive = p.alive;
   const job = p.job || '无业';
-  const tags = [];
+  const tags = elements(p.id).map(t=>'<span class="tag gold">'+t+'</span>');
   if (p.watched) tags.push('<span class="tag gold">被注视</span>');
   if (p.partnerName) tags.push(`<span class="tag pink">伴侣 · ${esc(p.partnerName)}</span>`);
   if (p.prayer) tags.push('<span class="tag gold">正在祈祷</span>');
@@ -534,6 +535,7 @@ function cardHtml(p) {
     h += `<div class="pick-banner"><span>点地图上的小人，或点下方关系里的人：要让她/他爱上谁？</span><button class="mini-btn" data-act="cancelTwistPick">取消</button></div>`;
   }
 
+  h+='<details '+(twistPick||expandedPerson===p.id?'open':'')+'><summary data-act="expandBio" data-id="'+p.id+'">关系与生平</summary>';
   if (p.abilities && p.abilities.length) {
     h += `<h4>非凡之处</h4>` + p.abilities.map(a => {
       const src = (p.abilitySrc || {})[a] === '悟' ? '自悟' : '恩赐';
@@ -567,6 +569,7 @@ function cardHtml(p) {
     ? mem.map(m => `<div class="mem"><span>第${m.day}日</span>${esc(m.text)}</div>`).join('')
     : `<div class="mem">还没有留下什么记忆。</div>`;
 
+  h+='</details>';
   if (alive) {
     h += `<div class="card-actions">
       <button class="act-btn ${p.watched ? '' : 'gold'}" data-act="watch" data-id="${p.id}">${p.watched ? '取消注视' : '关注 TA'}</button>
@@ -922,7 +925,7 @@ function showPrayers() {
     <div class="wishRow"><button class="prayer-list-item ${pr.watched ? 'watched' : ''}" data-act="openPersonFromModal" data-id="${pr.pid}">
       <span class="pli-head">
         <span>${idx + 1}. ${pr.watched ? '★ ' : ''}${esc(pr.name)}的祈祷 <em class="pli-kind">${esc(pr.kindLabel || '心愿')}</em></span>
-        <small>第 ${pr.day} 日 · 第 ${pr.count} 次 · 还会停留 ${pr.expiresIn} 日 · 点击查看TA</small>
+        <small>第 ${pr.day} 日 · ${pr.resonance?'灵性 '+pr.resonance+' · ':''}第 ${pr.count} 次 · 还会停留 ${pr.expiresIn} 日 · 点击查看TA</small>
       </span>
       <span class="pli-text">「${esc(pr.text)}」<strong class="wishGoal">${esc(pr.summary)}</strong></span>
     </button>${dismissBtn(pr.id)}</div>`).join('')
@@ -1846,6 +1849,7 @@ function showCtx(e, tx, ty) {
   };
   const menu = $('#ctxmenu');
   menu.innerHTML = `
+    <button class="ctx-btn" data-act="ore">赐下矿脉<small>${S.mode==='free'?'免费':'信 10'}</small></button>
     <button class="ctx-btn" data-act="ctxTown">在此营建…</button><button class="ctx-btn" data-act="ctxAltar">在此建立祭坛<small>${cost('build_altar')}</small></button>
     <button class="ctx-btn" data-act="ctxTerraform">改天换地于此…<small>${cost('terraform')}</small></button>
     <button class="ctx-btn" data-act="ctxDisaster">降下天灾…<small>${cost('disaster')}</small></button>
@@ -2055,7 +2059,7 @@ function drawSpeech(g,people){
   g.font='bold 16px "Microsoft YaHei",sans-serif';
   g.textAlign='left';g.textBaseline='middle';
   for(const p of people){
-    const s=p.speech;
+    const s=quietBubbles?null:p.speech;
     if(!s||s.until<S.day||(S.visit&&dist(selfPerson(),p)>6))continue;
     const q=pos[p.id]||p,cx=((q.x+.5)*T-cam.x)*cam.z,cy=(q.y*T-cam.y)*cam.z;
     if(cx<0||cx>CW||cy<0||cy>CH)continue;
@@ -2105,6 +2109,7 @@ Object.assign(ACTIONS,{
 // 众生有灵
 document.addEventListener('change',e=>{
   if(e.target.id!=='destiny')return;
+  document.querySelectorAll('.name-input').forEach((el,i)=>{if(['random','strangers'].includes(e.target.value)&&el.value===DEFAULT_NAMES[i])el.value='';else if(e.target.value==='fixed'&&!el.value)el.value=DEFAULT_NAMES[i]});
   const area=$('#profiles');
   area.hidden=e.target.value!=='custom';
   document.querySelectorAll('.name-hint').forEach(x=>x.hidden=e.target.value!=='fixed');
@@ -2188,7 +2193,7 @@ Object.assign(ACTIONS,{
   },
   letters(){
     pauseWorld();
-    panel('凡间来信',S.letters.slice().reverse().map(e=>`<div class="them"><small>第 ${e.day} 日 · ${e.kind} · ${esc(citizen(e.pid)?.name)}</small>${esc(e.text)}<br>
+    panel('凡间来信',S.letters.slice().reverse().sort((a,b)=>(b.priority??150)-(a.priority??150)).map(e=>`<div class="them"><small>第 ${e.day} 日 · ${e.kind} · ${esc(citizen(e.pid)?.name)}</small>${esc(e.text)}<br>
     ${e.kind==='荐'?'<button class="mini-btn gold" data-act="watch" data-id="'+e.pid+'">注视此人</button>':''}
     ${e.kind==='异心'?'<button class="mini-btn gold" data-act="guide" data-id="'+e.id+'" data-punish="1">警告并收回神赐</button>':''}
     ${e.kind==='问'?'<input maxlength="160" id="answer'+e.id+'" placeholder="你可以给出指引，也可以沉默"><button class="mini-btn gold" data-act="guide" data-id="'+e.id+'" data-answer="1">答复</button>':''}
@@ -2273,10 +2278,13 @@ function atlas(g,tiles){
 }
 function drawVillage(g){
   const r=(x,y,w,h,c)=>{g.fillStyle=c;g.fillRect(x,y,w,h)};
-  const [mx,my]=S.town.mine;
-  g.save();g.translate(mx*T,my*T);
+  drawFauna(g,r);
+  for(const [mx,my,left] of S.wild.rocks){
+  if(!left){r(mx*T+6,my*T+14,19,6,'#665743');continue}
+  g.save();g.translate(mx*T+16,my*T+16);g.scale(left>12?1:left>6?.78:.56,left>12?1:left>6?.78:.56);g.translate(-16,-16);
+
   for(let i=0;i<6;i++){let x=i*4,y=12+(i-3)**2;r(x,y,9,10,'#4a4350');r(x,y,7,6,'#93939a');r(x+2,y+1,3,2,'#e3ad69')}
-  g.restore();
+  g.restore()}
   for(const a of S.town.sites){
     if(a.kind==='木桥'&&a.hp){
       for(const [i,j] of a.cells){
@@ -2287,7 +2295,7 @@ function drawVillage(g){
     }
     const x=a.x*T,y=a.y*T;
     r(x-4,y+18,43,13,'#3b34294a');
-    if(!a.hp){for(let i=0;i<3;i++)r(x+4+i*11,y,3,28,'#715036');r(x,y+9,32,3,'#cca471');continue}
+    if(!a.hp){if(a.status==='在建')for(let j=0;j<Math.max(1,6-Math.ceil((a.due-S.day)/2));j++)r(x,y+24-j*4,32,3,'#bd8e5a');for(let i=0;i<3;i++)r(x+4+i*11,y,3,28,'#715036');r(x,y+9,32,3,'#cca471');continue}
     const holy=a.kind==='教堂',book=a.kind==='图书馆';
     const roof=holy?'#50648a':book?'#36766a':a.kind==='工坊'?'#64556b':'#aa5039';
     r(x-2,y,36,28,'#54342c');r(x,y+3,32,22,'#deb577');r(x+21,y-17,6,19,'#6a4943');
@@ -2300,4 +2308,78 @@ function drawVillage(g){
     r(x+11,y+12,10,15,'#5c3a31');r(x+12,y+14,7,12,'#875039');r(x+17,y+19,2,2,'#efd28a');
     if(a.wonder){g.fillStyle='#ffe189';g.font='bold 17px serif';g.fillText('✦',x+24,y-18)}
   }
+}
+let expandedPerson=null,quietBubbles=false;
+const stockNames=['人口','粮','木','石','铁'];
+function stocks(){return [S.people.filter(p=>p.alive).length,Math.floor(S.stockpile),S.town.wood,S.town.stone,S.town.iron]}
+function resources(){
+ const old=S.wild.trend.filter(a=>a[0]<=S.day-30).at(-1);
+ return '<button class="ledger" data-act="ledger" title="查看库存、近30日净变化与元素">'+stocks().map((n,i)=>{
+ const diff=old?n-old[i+1]:0;
+ return '<span>'+stockNames[i]+' <b>'+n+'</b>'+(diff?'<small style="color:'+(diff>0?'#a5ddb3':'#ffa589')+'">'+(diff>0?'+':'')+diff+'</small>':'')+'</span>'
+ }).join('')+'</button>'
+}
+function drawFauna(g,r){
+ const z=S.wild;
+ for(const [x,y] of z.stumps){r(x*T+9,y*T+15,14,9,'#704531');r(x*T+8,y*T+14,16,4,'#d3a26c')}
+ for(const [x,y] of z.flames||[]){
+   r(x*T+3,y*T+9,22,21,'#f35622bc');r(x*T+8,y*T+4,12,23,'#ffbb32');r(x*T+12,y*T+16,6,12,'#fff2b0')
+ }
+ if(S.town.worker?.route.length===0){
+    const [x,y]=S.town.mine,angle=Math.sin(performance.now()/85);
+    g.save();g.translate(x*T+16,y*T+17);g.rotate(angle);r(-2,-21,4,23,'#80552b');r(-10,-23,20,5,'#dae1ed');g.restore()
+ }
+ const animals=z.animals.concat(Array.from({length:z.herd},(_,i)=>({kind:'羊',x:19+i%3,y:15+Math.floor(i/3)})));
+ for(const a of animals){
+  const sheep=a.kind==='羊',deer=a.kind.includes('鹿'),magic=Object.values(z.spirits).includes(a.id);
+  const fur=sheep?'#f4edd3':deer?'#c49357':a.kind==='火狐'?'#e67437':magic?'#dffaff':'#717485';
+  g.save();g.translate(a.x*T,a.y*T);
+  if(magic){g.shadowBlur=12;g.shadowColor=({火:'#ff693a',水:'#66ecff',风:'#94ffaa',土:'#ffc858',雷:'#d59bff'})[a.id[0]];r(12,0,6,5,g.shadowColor)}
+  r(4,23,24,4,'#14271855');r(7,17,3,8,'#493934');r(18,17,3,8,'#493934');
+  r(5,12,17,9,fur);r(19,8,8,9,sheep?'#65564b':fur);r(24,10,2,2,'#241e21');
+  r(18,5,3,4,fur);r(3,10,4,5,fur);
+  if(deer){r(20,2,2,7,'#674735');r(16,4,5,2,'#674735');r(10,14,3,2,'#ffe9bf')}
+  else if(sheep)r(7,9,11,4,fur);else r(0,8,4,5,fur);
+  g.restore()
+ }
+}
+document.addEventListener('keydown',e=>{
+ if(e.key==='Tab'&&S?.started&&!S.visit&&!e.target.matches('input,textarea,select')&&!document.querySelector('.modal')){
+ e.preventDefault();document.body.classList.toggle('observeOnly')}
+});
+Object.assign(ACTIONS,{
+ resumeView(){document.body.classList.remove("observeOnly")},
+ expandBio(el){el.parentNode.open=!el.parentNode.open;expandedPerson=el.parentNode.open?selectedId:null},
+ ore(){const {x,y}=ctxInfo;hideCtx();story('ore',{x,y},()=>toast('岩层隆起，矿脉显露。'))},
+ focusList(){
+ pauseWorld();panel('特别关注',S.people.filter(p=>p.watched).sort((a,b)=>Number(!!b.prayer)-Number(!!a.prayer)).map(p=>'<button class="path soul" data-act="openPersonFromModal" data-id="'+p.id+'">'+portrait(p)+'<span>'+esc(p.name)+' · '+esc(p.job)+'<small>'+esc(p.alive?(p.prayer?'正在向你祈祷':p.activity):p.epitaph)+'</small></span></button>').join('')||'点选一位居民，选择「关注 TA」后即可在这里找到对方。','祈祷优先 · 点击画像查看人物')
+ },
+ ledger(){
+ pauseWorld();const z=S.wild;
+ panel('河湾账簿',stocks().map((n,i)=>{
+ const data=z.trend.map(row=>row[i+1]).concat(n),max=Math.max(1,...data),min=Math.min(...data);
+ const line=data.map((v,j)=>j*208/Math.max(1,data.length-1)+','+(31-28*(v-min)/Math.max(1,max-min))).join(' ');
+ return '<div class="stockline">'+stockNames[i]+' '+n+'<svg viewBox="0 0 210 34" width="210"><polyline points="'+line+'" stroke="#936027" stroke-width="2" fill="none"/></svg>'+min+' – '+max+'</div>'
+ }).join('')+'<p>圈养羊 '+z.herd+' · 野外动物 '+z.animals.length+' · '+['口耳相传','刻字记事','书馆传习'][z.script]+'</p><h3>元素守恒 · 共三十份</h3><p>同系 1 / 3 / 5 份升阶。每份让祷告多停留两日，关注者仍然优先。</p>'+[...'火水风土雷'].map((k,i)=>{
+ const entries=Object.entries(z.spirits).filter(([id])=>id.startsWith(k));
+ const people=S.people.filter(p=>entries.some(([,v])=>p.id===v));
+ const wild=entries.filter(([,v])=>z.animals.some(a=>a.id===v)).length;
+ return '<p><b>'+k+' · 野外 '+wild+'/6</b>　'+['生火 → 冶炼 → 火海','引水增粮','御风减轻饥饿','岩甲护体','雷电推进蒸汽研究'][i]+'<br>'+people.map(p=>esc(p.name)+(p.alive?'':'（随葬）')+' × '+entries.filter(([,v])=>v===p.id).length).join('、')+'</p>'
+ }).join('')+z.log.slice(-12).reverse().map(([d,m])=>'<div>第 '+d+' 日　'+esc(m)+'</div>').join(''),'第 '+(z.trend[0]?.[0]||S.day)+' – '+S.day+' 日 · 各项独立刻度')
+ },
+ moreWorld(){
+ pauseWorld();panel('俯瞰人间','<button class="path" data-act="town">营建 · 村庄与奇观</button><button class="path" data-act="ledger">账簿 · 资源与元素</button><button class="path" data-act="bubbleSwitch">'+(quietBubbles?'显示':'隐藏')+'村民对白</button><button class="path" data-act="observeOnly">静观世界 · Tab 返回</button><h3>暂离人间</h3><p>时间会真实推进并保存，遇到注视者的致命危机会提前返回。</p>'+choices([10,50,100].map(n=>[n,'离去 '+n+' 年','推进 '+n*60+' 日']),'away'))
+ },
+ bubbleSwitch(){quietBubbles=!quietBubbles;ACTIONS.moreWorld()},
+ observeOnly(){closeModal();document.body.classList.add('observeOnly')},
+ away(el){el.closest('.earth').innerHTML='岁月流逝中……';story('away',{years:+el.dataset.id},()=>{
+ const a=S.returnNews;panel('重返人间','离去 '+a.days+' 日，人口从 '+a.start+' 变为 '+a.end+'。<p>仍在世的关注者 '+S.people.filter(p=>p.watched&&p.alive).length+' 人</p>'+S.wild.log.filter(([d])=>d>S.day-a.days).slice(-8).map(([d,m])=>'<div>第 '+d+' 日　'+esc(m)+'</div>').join(''))
+ })}
+})
+
+function elements(id){
+ return [...'火水风土雷'].flatMap(k=>{
+ const n=Object.entries(S.wild.spirits).filter(([a,b])=>a.startsWith(k)&&b===id).length;
+ return n?[k+' · '+(n>=5?'三':n>=3?'二':'一')+'阶 × '+n]:[]
+ })
 }

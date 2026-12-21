@@ -47,6 +47,9 @@ def advance_until(page, cond, max_iter=400, speed=10):
     for _ in range(max_iter):
         st = state_of(page)
         last = st
+        if st.get('danger'):
+            page.locator('[data-act=rescue]').first.click()
+            continue
         if cond(st):
             return st
         if st['speed'] == 0 and not page.locator('#modalRoot .overlay').count():

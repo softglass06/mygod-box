@@ -135,6 +135,9 @@ def step(w,d,busy):
         workers=[p for p in W.alive_people(w) if W.age_years(w,p)>=16 and p['id'] not in busy
                  and p['id']!=(w.get('visit') or {}).get('id') and not W.is_sick(w,p)
                  and p['job'] not in ('神学家','史学家','草医','工匠') and p['state']!='pray']
+        if not workers:
+            workers=[p for p in W.alive_people(w) if W.age_years(w,p)>=16 and p['id'] not in busy and p['state']!='pray'
+                     and p['id']!=(w.get('visit') or {}).get('id') and not W.is_sick(w,p)]
         if not workers:return
         p=max(workers,key=lambda p:(p.get('cuts',0),p['job']=='猎人'))
         preferred={t for t,m in forests.items() if m['policy']=='采伐' and W.tile_at(w,*t)==3}
@@ -142,6 +145,10 @@ def step(w,d,busy):
                  if v==3 and (x,y) not in forests and abs(x-21)+abs(y-12)<=18}
         result=route(w,p,preferred) if preferred else None
         if not result:result=route(w,p,natural)
+        if not result:
+            far={(x,y) for y,row in enumerate(W._tiles(w)) for x,v in enumerate(row)
+                 if v==3 and (x,y) not in forests and abs(x-p['x'])+abs(y-p['y'])<=26}
+            result=route(w,p,far) if far else None
         if not result:return
         tree,path=result
         job=w['logging']=dict(pid=p['id'],tree=tree,path=path,start=d)
@@ -178,6 +185,7 @@ def step(w,d,busy):
         restore(w,forest,[cell])
     else:
         W._tiles(w)[y][x]=0
+        if 'wild' in w:w['wild']['stumps'].append([x,y,d+180])
         W.refresh_forage(w)
     w['wood']=w.get('wood',0)+3
     p['cuts']=p.get('cuts',0)+1

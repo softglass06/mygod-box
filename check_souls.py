@@ -41,6 +41,13 @@ def run(browser,srv):
         srv.game.rev+=1
     page.wait_for_function("S.letters.some(x=>x.kind==='谢')")
     click('closeCard')
+    click('focusList')
+    page.wait_for_selector('.earth .bust')
+    click('closeModal')
+    click('ledger')
+    assert page.locator('.stockline').count()==5
+    click('closeModal')
+    click('moreWorld')
     click('town')
     click('wonder',2)
     page.wait_for_selector('#room')
@@ -51,6 +58,10 @@ def run(browser,srv):
     page.evaluate('zoom(0.01)')
     page.wait_for_function("document.querySelector('#scale').textContent==='25%'")
     shot(page,'36-atlas')
+    assert not errors,errors
+    click('moreWorld')
+    click('away')
+    page.wait_for_function("S.returnNews && S.returnNews.days>0",timeout=16000)
     assert not errors,errors
     print('PASS souls')
     page.close()

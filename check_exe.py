@@ -45,6 +45,7 @@ def main():
             assert ready, 'exe 服务未能启动'
             st, data = post(base, 'start', {'mode': 'free', 'names': ['a', 'b', 'c', 'd']})
             assert st == 200 and data['started'] and len(data['people']) == 4
+            assert len(data['wild']['spirits'])==30 and len(data['wild']['rocks'])>10
             assert 'town' in data and 'danger' in data
             st,s=post(base,'watch',{'id':'p1','aware':True})
             assert st==200 and s['people'][0]['awareWatch']

@@ -61,7 +61,10 @@ class Game:
                 data = json.load(f)
             w = data.get('world')
             if isinstance(w, dict) and w.get('people') and w.get('map'):
-                if w.get('saveVersion')!=60:
+                if w.get('saveVersion')!=70:
+                    backup=self.world_path.with_name('world.before-0.7.json')
+                    if not backup.exists():shutil.copyfile(self.world_path,backup)
+                if w.get('saveVersion') not in (60,70):
                     backup=self.world_path.with_name('world.before-0.6.json')
                     if not backup.exists():
                         shutil.copyfile(self.world_path,backup)
@@ -73,7 +76,7 @@ class Game:
     def _save(self):
         if not self.world:
             return
-        self.world['saveVersion']=60
+        self.world['saveVersion']=70
         tmp = self.world_path.with_suffix('.tmp')
         with open(tmp, 'w', encoding='utf-8') as f:
             json.dump({'world': self.world, 'rev': self.rev}, f, ensure_ascii=False)
@@ -217,6 +220,25 @@ class Game:
                 op=body.get('op')
                 if op=='rescue':souls.resolve(w,body)
                 elif self.pending or w.get('visit'):raise Reject('请先结束神谕或返回俯瞰。')
+                elif op=='away':
+                    years=body.get('years')
+                    if years not in (10,50,100):raise Reject('请选择离去的年数。')
+                    before=w['day']
+                    start=len(world.alive_people(w))
+                    w['speed']=0
+                    for _ in range(years*world.YEAR_DAYS):
+                        world.advance_day(w)
+                        if w.get('danger') or not world.alive_people(w):break
+                    w['returnNews']=dict(days=w['day']-before,start=start,end=len(world.alive_people(w)))
+                elif op=='ore':
+                    import wild
+                    x,y=body.get('x'),body.get('y')
+                    z=wild.init(w)
+                    if type(x)!=int or type(y)!=int or world.tile_at(w,x,y)!=0 or town.taken(w,x,y) or any(a[:2]==[x,y] and a[2] for a in z['rocks']):raise Reject('请选空草地。')
+                    if w['mode']!='free':
+                        if w['faith_pool']<10:raise Reject('需要十点信仰。')
+                        w['faith_pool']-=10
+                    z['rocks'].append([x,y,24])
                 elif op=='guide':souls.guide(w,body)
                 elif op=='suggest':souls.suggest(w,body)
                 elif op=='forget':
@@ -292,6 +314,8 @@ class Game:
             names = list('abcd')
         names = [str(n)[:12] for n in names[:4]]
         names += ['']*(4-len(names))
+        if body.get('fate') in ('random','strangers'):
+            names=['' if n==v else n for n,v in zip(names,'abcd')]
         w = world.create_world(secrets.randbits(32), mode, names)
         souls.setup(w,body)
         town.init(w,body)
@@ -337,6 +361,12 @@ class Game:
         if not p:
             raise Reject('没有找到这个人。')
         if not p['alive']:raise Reject('亡者无法接受注视。')
+        if not p['watched']:
+            likes=w.setdefault('likes',{})
+            for e in w.get('letters',[]):
+                if e['pid']==p['id'] and e.get('topic'):
+                    k=e['topic']
+                    likes[k]=likes.get(k,0)+1
         p['watched'] = not p['watched']
         p['mindRev']=p.get('mindRev',0)+1
         p['awareWatch']=p['watched'] and bool(body.get('aware'))

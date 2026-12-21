@@ -13,7 +13,7 @@ def run(browser,url):
     click('entryStart')
     click('speed')
     assert page.locator('#luna').count()==0
-    assert '0.6' in page.inner_text('#hud')
+    assert '0.7' in page.text_content('#hud')
     page.evaluate("startIntent({action:'terraform',shape:'育林',tile:[28,12]})")
     click('confirmDecree')
     click('land')
@@ -38,6 +38,11 @@ def run(browser,url):
     click('confirmDecree')
     page.wait_for_selector('.overlay',state='hidden')
     assert all(p['twists'] for p in state_of(page)['people'][1:3])
+    for width in (950,1366):
+        page.set_viewport_size(dict(width=width,height=768))
+        assert page.locator('[data-act=descend]').evaluate('(e)=>{let a=e.getBoundingClientRect();return a.left>=0 && a.right<=innerWidth && a.width>0}')
+    page.keyboard.press('Tab')
+    click('resumeView')
     click('descend')
     click('vessel','new')
     click('incarnate')
@@ -80,6 +85,7 @@ def run(browser,url):
     page.wait_for_selector('.earth .them')
     click('closeModal')
     page.evaluate("selectPerson('p2')")
+    click('expandBio')
     click('journal')
     page.wait_for_selector('.earth .mem')
     assert not errors,errors

@@ -87,11 +87,19 @@ def record_split(p,q):
         if b['id'] not in a.setdefault('former',[]):a['former'].append(b['id'])
 
 def recommend(w,p,kind,text):
-    if not p or not p['alive'] or p['watched'] or kind in p.get('offered',[]):return
-    p.setdefault('offered',[]).append(kind)
+    if not p or not p['alive']:return
+    key=kind if kind!='tech' else kind+text.partition('「')[2].partition('」')[0]
+    seen=w.setdefault('noted',[])
+    if key in seen:return
+    if kind.startswith('愿'):
+        if w['day']-w.get('lastWish',-30)<20:return
+        w['lastWish']=w['day']
+    else:seen.append(key)
+    if p['watched'] or key in p.get('offered',[]):return
+    p.setdefault('offered',[]).append(key)
     events=w.setdefault('letters',[])
-    if not any(e['pid']==p['id'] and e['kind']=='荐' for e in events):
-        events.append(dict(id=W._nid(w),pid=p['id'],kind='荐',day=w['day'],text=text+'。是否予以注视？'))
+    if not any(e['pid']==p['id'] and e.get('topic')==key for e in events):
+        events.append(dict(id=W._nid(w),pid=p['id'],kind='荐',topic=key,priority=100 if kind.startswith('灵') or kind=='tech' else min(3,w.get('likes',{}).get(kind,0)),day=w['day'],text=text+'。是否予以注视？'))
 
 def danger(w,p,cause):
     if not p['watched'] or not p['alive']:return False
@@ -114,6 +122,7 @@ def resolve(w,b):
         W.kill(w,p,d,e['cause'],confirmed=True)
         if (w.get('visit') or {}).get('id')==p['id']:w['visit']=None
         return
+    p.pop('slayer',None)
     p['shield']=max(d+5,*[w['weather'][k] for k in ('flood_until','plague_until','drought_until')])
     p['hunger']=0
     if e['cause']=='寿终正寝':p['lifespan']=max(p['lifespan'],W.display_age(w,p)+3)

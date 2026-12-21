@@ -297,7 +297,7 @@ def upgrade(w):
             larger['tiles'][y][:len(row)] = row
         w['map'] = larger
         refresh_forage(w)
-    if w.get('saveVersion') not in (51,60):migrate_names(w)
+    if w.get('saveVersion') not in (51,60,70):migrate_names(w)
     w.setdefault('weather', {})
     for k in ('rain_until', 'flood_until', 'drought_until', 'plague_until'):
         w['weather'].setdefault(k, 0)
@@ -354,7 +354,8 @@ def create_world(seed, mode='free', names=None):
     for i, tpl in enumerate(INITIAL):
         nm = (names[i] or '').strip()[:12]
         if not nm:
-            nm = _fresh_name(rnd, used, surname=None)
+            import wild
+            nm = wild.name(w,rnd,used)
         base, k = nm, 2
         while nm in used:
             nm = base + '二三四五六七八九'[min(k, 8) - 2] if k <= 9 else base + str(k)
@@ -452,7 +453,7 @@ def advance_day(w):
     for p in alive:
         if p['prayer']:
             pr = next((x for x in w['prayers'] if x['id'] == p['prayer']), None)
-            if pr and not pr['answered'] and d - pr['day'] >= PRAYER_EXPIRE:
+            if pr and not pr['answered'] and d - pr['day'] >= PRAYER_EXPIRE+pr.get('resonance',0)*2:
                 pr['expired'] = True
                 p['prayer'] = None
                 if p['state'] == 'pray':
@@ -481,6 +482,8 @@ def advance_day(w):
     import land
     land.step(w,d,busy)
     town.step(w,d,busy)
+    import wild
+    wild.step(w,d,busy)
     # 3. 行动与移动
     for p in alive_people(w):
         if p['id'] not in busy and p['id'] != (w.get('visit') or {}).get('id'):
@@ -679,7 +682,12 @@ def start_prayer(w, p, d, rnd, kind=None, about=None):
     text = '主啊，那天我以为再也看不到日出了。谢谢你把我留下。' if kind=='thanks' else _prayer_text(w, p, d, rnd, kind, about)
     pr = {'id': _nid(w), 'pid': p['id'], 'day': d, 'text': text, 'kind': kind, 'about': about,
           'answered': False, 'expired': False, 'answered_day': None}
+    pr['resonance']=list(w.get('wild',{}).get('spirits',{}).values()).count(p['id'])
     w['prayers'].append(pr)
+    if kind in ('family','grief','sick','love','food') and not w.get('silent'):
+        import souls
+        if random.Random(w['seed']+pr['id']).random()<.09 or (kind=='family' and any(is_sick(w,c) for c in family_of(w,p) if c['alive'])):
+            souls.recommend(w,p,'愿'+kind,text)
     p['prayer'] = pr['id']
     p['prayer_count'] = p.get('prayer_count', 0) + 1
     if w.get('silent'):
@@ -1072,7 +1080,8 @@ def spawn_child(w, father, mother, d, rnd):
     used = {p['name'] for p in w['people']}
     parent = father if father['sex'] == 'm' else mother
     surname = parent['name'][0]
-    nm = _fresh_name(rnd, used, surname)
+    import wild
+    nm = wild.name(w,rnd,used,surname)
     pid = 'p' + str(_nid(w))
     sex = rnd.choice(['m', 'f'])
     traits = rnd.choice([
@@ -1104,12 +1113,16 @@ def boy_girl(sex):
 
 def kill(w, p, d, cause, rnd=None,confirmed=False):
     import souls
+    if not confirmed and max(p.get('shield',0),p.get('stoneUntil',0))>d:return
     if not p['alive'] or (not confirmed and souls.danger(w,p,cause)):return
     w['letters']=[e for e in w.get('letters',[]) if e['pid']!=p['id']]
     if (w.get('visit') or {}).get('id')==p['id']:
         w['visit']=None
         w['speed']=0
     p['epitaph']=f"{p['name']}，{p['job']}，终年{display_age(w,p)}岁。"+(p.get('decision') or p.get('plan') or (p['memory'][-1]['text'] if p['memory'] else '曾在河湾生活。'))
+    import wild
+    wild.death(w,p)
+    p.pop('slayer',None)
     p['alive'] = False
     p['died_day'] = d
     p['cause'] = cause
@@ -1709,7 +1722,7 @@ def development(w, d, rnd):
                 mark_thought(p, '成了史学家')
                 continue
             # 信徒 → 神学家 + 自悟灵视
-            if job not in ('神学家', '史学家') and d >= 40 and (
+            if job not in ('神学家','史学家','矿工','伐木工') and sum(q['job']=='神学家' for q in alive)<max(1,len(alive)//6) and d >= 40 and (
                     (p['faith'] >= 55 and p.get('awe', 0) >= 2) or (p['faith'] >= 70 and p.get('awe', 0) >= 1) or p['faith'] >= 85):
                 if '灵视' not in ab and rnd.random() < 0.65:
                     p['abilities'].append('灵视')
@@ -1931,9 +1944,9 @@ def prayer_entries(w):
                     'kind': kind, 'kindLabel': PRAYER_LABEL.get(kind, '心愿'),
                     'watched': p['watched'], 'pain': round(min(120.0, pain)),
                     'count': p.get('prayer_count', 1),
-                    'expiresIn': max(0, PRAYER_EXPIRE - (w['day'] - pr['day']))})
+                    'resonance':pr.get('resonance',0),'expiresIn': max(0, PRAYER_EXPIRE+pr.get('resonance',0)*2 - (w['day'] - pr['day']))})
     # 被注视者的祈祷排在最前；其余按痛苦程度与许愿频率
-    out.sort(key=lambda x: (0 if x['watched'] else 1, -x['pain'], x['day']))
+    out.sort(key=lambda x: (0 if x['watched'] else 1, -x['resonance'], -x['pain'], x['day']))
     return out
 
 
@@ -1944,7 +1957,7 @@ def snapshot(w):
     inv_names = {x['key'] for x in steam.get('inventions', [])}
     next_spec = next((s for s in STEAM if s['key'] not in inv_names), None)
     return {
-        'town':town.view(w),'danger':w.get('danger',[]),'letters':w.get('letters',[]),
+        'returnNews':w.get('returnNews'),'wild':__import__('wild').init(w),'town':town.view(w),'danger':w.get('danger',[]),'letters':w.get('letters',[]),
         'visit':w.get('visit'), 'origin':w.get('origin','create'), 'sleepers':[{'id':p['id'],'name':p['name']} for p in w.get('sleepers',[])],
         'day': w['day'], 'year': 1 + (w['day'] - 1) // YEAR_DAYS,
         'dayOfYear': 1 + (w['day'] - 1) % YEAR_DAYS,

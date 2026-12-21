@@ -1,0 +1,196 @@
+"""河湾生态、口传姓名与有限的兽灵。"""
+import random
+import world as W
+import land
+
+def name(w,rng,used,parent=''):
+    stage=w.get('wild',{}).get('script',0)
+    if stage==2:
+        return W._fresh_name(rng,used,parent[0] if parent and parent[0] in W.SUR else None)
+    pool=['石头','泥巴','狗子','芦根','木头','黑牙','大耳','小鱼','草籽','阿土','石蛋','小满','大脚','豆子','秃尾','二娃']
+    if stage:pool=[a+b for a in '石木林田江白山河' for b in '禾火鹿谷水风松鸟']
+    free=[n for n in pool if n not in used]
+    if free:return rng.choice(free)
+    return '阿'+str(len(used)+1)
+
+def init(w):
+    if 'wild' in w:return w['wild']
+    import town
+    t=town.data(w)
+    r=random.Random(w['seed']+741)
+    rocks=[[*t['mine'],24]]
+    for y in range(0,len(W._tiles(w)),8):
+        for x in range(0,len(W._tiles(w)[0]),8):
+            for _ in range(7):
+                i,j=x+r.randrange(8),y+r.randrange(8)
+                if W.tile_at(w,i,j)==0 and not town.taken(w,i,j):
+                    rocks.append([i,j,r.choice([6,12,24])])
+                    break
+    animals=[]
+    for i,k in enumerate(['羊']*6+['鹿']*5+['狼']*2):
+        x,y=W.nearest_walkable(w,r.randrange(9,38),r.randrange(5,24))
+        animals.append(dict(id='beast'+str(i),kind=k,x=x,y=y))
+    spirits={}
+    for element,kind in zip('火水风土雷',('火狐','水鹿','风狼','岩羊','雷狼')):
+        for i in range(6):
+            uid=element+str(i+1)
+            spirits[uid]=uid
+            x,y=W.nearest_walkable(w,r.randrange(3,46),r.randrange(2,29))
+            animals.append(dict(id=uid,kind=kind,x=x,y=y))
+    w['wild']=dict(rocks=rocks,animals=animals,herd=0,log=[],trend=[],script=0,stumps=[],
+        spirits=spirits)
+    return w['wild']
+
+def record(w,msg,p=None):
+    z=w['wild']
+    z['log']=(z['log']+[[w['day'],msg]])[-60:]
+    W.add_notice(w,'world',msg,p and p['id'])
+    if p:W.add_memory(p,w['day'],msg)
+
+def transfer(w,old,new):
+    for k,v in w.get('wild',{}).get('spirits',{}).items():
+        if v==old:
+            w['wild']['spirits'][k]=new['id'] if new else None
+            record(w,(new['name']+'继承了' if new else '无人承接，封存了')+k+'号特性。',new)
+            if new:
+                import souls
+                n=power(z=w['wild'],pid=new['id'],element=k[0])
+                if n in (1,3,5):
+                    title=new['name']+'掌握了'+k[0]+'元素 · '+str(rank(n))+'阶'
+                    if k[0]=='火' and not w['wild'].get('firstFire'):
+                        title=new['name']+'第一次徒手点燃了火焰，乡人从此学会借火。'
+                        w['wild']['firstFire']=new['id']
+                    record(w,title,new)
+                    souls.recommend(w,new,'灵'+k[0]+str(rank(n)),title)
+
+def power(z,pid,element):
+    return sum(k.startswith(element) and v==pid for k,v in z['spirits'].items())
+
+def rank(n):
+    return 0 if not n else 1+(n>=3)+(n>=5)
+
+def death(w,p):
+    z=w.get('wild',{})
+    if p['id'] not in z.get('spirits',{}).values():return
+    killer=W.by_id(w,p.get('slayer'))
+    # 无人击杀时留在遗体中，复生后仍属原主。
+    if killer and killer['alive']:transfer(w,p['id'],killer)
+    else:record(w,p['name']+'将兽灵带入了坟墓。')
+
+def step(w,d,busy):
+    import town
+    z=init(w)
+    t=town.data(w)
+    r=random.Random(w['seed']+d*557)
+    people=W.alive_people(w)
+    if d%5==0 or not z['trend']:
+        z['trend']=(z['trend']+[[d,len(people),int(w['stockpile']),w.get('wood',0),t['stone'],t['iron']]])[-73:]
+    if d%30==0:
+        writing=any(a['hp'] and a['kind']=='图书馆' for a in t['sites'])
+        if not z['script'] and (writing or t['books']):
+            z.update(script=1,literate=d)
+            record(w,'第一批文字被保存下来，人们开始用山川草木为孩子取名。')
+        elif z['script']==1 and writing and d-z['literate']>=180:
+            z['script']=2
+            record(w,'书馆传字已久，家族开始给新生儿取姓和书名。')
+    for s in z['stumps'][:]:
+        x,y,due=s
+        if d>=due:
+            if W.tile_at(w,x,y)==0 and not town.taken(w,x,y) and not any([x,y]==a[:2] for a in z['rocks']) and all((p['x'],p['y'])!=(x,y) for p in people):
+                W._tiles(w)[y][x]=3
+                W.refresh_forage(w)
+            z['stumps'].remove(s)
+    if not people:return
+    adults=[p for p in people if W.age_years(w,p)>=16 and not W.is_sick(w,p) and p['id']!=(w.get('visit') or {}).get('id')]
+    spirits=z['spirits']
+    if d%10==0:
+        for owner in people:
+            fire,water,wind,earth,storm=[rank(power(z,owner['id'],e)) for e in '火水风土雷']
+            w['stockpile']+=water*2+fire
+            w['steam']['insight']+=storm*2+max(0,fire-1)
+            if earth:owner['stoneUntil']=d+earth*2
+            if wind:owner['hunger']=max(0,owner['hunger']-wind*3)
+            if fire and d%60==0:
+                owner['speech']=dict(kind='火',text=['','借个火吧。','炉温够了，开工！','离远些，火要漫过来了！'][fire],until=d+3)
+    z['flames']=[f for f in z.get('flames',[]) if f[2]>=d]
+    if d%90==0 and len(adults)>=6:
+        holders=[p for p in adults if p['id'] in spirits.values()]
+        rivals=adults
+        if holders and rivals and r.random()<.13:
+            b=r.choice(holders)
+            candidates=[p for p in rivals if p!=b]
+            a=max(candidates,key=lambda p:sum(power(z,p['id'],e) for e in '火水风土雷' if power(z,b['id'],e))) if r.random()<.6 else r.choice(candidates)
+            if r.random()<.55 or b.get('stoneUntil',0)>d:
+                record(w,b['name']+'与乡亲击退了前来夺灵的'+a['name']+'。',b)
+                W.add_memory(a,d,'我试图夺走'+b['name']+'的兽灵，失败了。')
+            else:
+                b['slayer']=a['id']
+                W.kill(w,b,d,'遭'+a['name']+'夺灵',r)
+                if not w.get('danger'):b.pop('slayer',None)
+                return
+    animals=z['animals']
+    hunt=z.get('hunt')
+    for a in animals:
+        if hunt and hunt['target']==a['id']:continue
+        if d%3:continue
+        dx,dy=r.choice([(1,0),(-1,0),(0,1),(0,-1)])
+        x,y=a['x']+dx,a['y']+dy
+        if W.walkable(w,x,y):a.update(x=x,y=y)
+    if d%30==0:
+        if z['herd']>=2:
+            z['herd']+=1
+            if z['herd']>6 or w['stockpile']<20:
+                z['herd']-=1
+                w['stockpile']+=18
+                record(w,'牧人宰羊，入仓十八份肉。')
+        for k in ('羊','鹿'):
+            group=[a for a in animals if a['kind']==k]
+            if 2<=len(group)<7:animals.append(dict(group[0],id=k+str(d)))
+    free=[p for p in adults if p['id'] not in busy and p['state']!='pray']
+    if not hunt and d%24==0 and free:
+        choices=[a for a in animals if a['id'] not in spirits.values() or (d>=180 and len(free)>=2)]
+        if not choices:return
+        a=r.choice(choices)
+        if d>=180 and d%120==0 and len(free)>=2:a=next((b for b in choices if b['id'] in spirits.values()),a)
+        party=sorted(free,key=lambda p:p['job']!='猎人')[:3 if a['id'] in spirits.values() else 1]
+        hunt=z['hunt']=dict(target=a['id'],party=[p['id'] for p in party],until=d+26)
+    if not hunt:return
+    a=next(b for b in animals if b['id']==hunt['target'])
+    party=[p for p in free if p['id'] in hunt['party']]
+    if d>hunt['until'] or len(party)!=len(hunt['party']):
+        z.pop('hunt')
+        return
+    ready=True
+    for p in party:
+        busy.add(p['id'])
+        p.update(state='idle',task=None,tx=None,ty=None,speech=dict(kind='追猎',text='看，那头'+a['kind']+'！',until=d+1))
+        if abs(p['x']-a['x'])+abs(p['y']-a['y'])<=1:continue
+        path=land.route(w,p,{(a['x'],a['y'])})
+        if path and path[1]:p['x'],p['y']=path[1][0]
+        ready=False
+    if not ready:return
+    z.pop('hunt')
+    if a['id'] in spirits.values():
+        fire=max(rank(power(z,q['id'],'火')) for q in party)
+        if fire==3:
+            z['flames']=[[a['x']+i,a['y']+j,d+4] for i in range(-2,3) for j in range(-2,3) if i*i+j*j<=5]
+            record(w,'烈焰漫过猎场，'+a['kind']+'陷入火海。')
+        chance=min(.94,.06+.09*len(party)+.06*len(w['steam']['inventions'])+.06*fire+.12*(t['iron']>=4))
+        if d<600:chance=min(chance,.18)
+        if r.random()>chance:
+            q=r.choice(party)
+            record(w,a['kind']+'反扑，'+q['name']+'未能捕获它。',q)
+            if r.random()<.055:W.kill(w,q,d,'被'+a['kind']+'反杀',r)
+            else:q['hunger']=min(95,q['hunger']+20)
+            return
+    animals.remove(a)
+    p=r.choice(party)
+    if a['id'] in spirits.values() and r.random()<.6:
+        p=max(party,key=lambda q:power(z,q['id'],a['id'][0]))
+    if a['kind']=='羊' and z['herd']<6:
+        z['herd']+=1
+        record(w,p['name']+'带回一只活羊，圈养在村边。',p)
+    else:
+        w['stockpile']+=15
+        record(w,'、'.join(q['name'] for q in party)+'猎获'+a['kind']+'，肉食入仓。',p)
+        transfer(w,a['id'],p)

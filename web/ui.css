@@ -392,3 +392,24 @@ textarea.text-input{resize:vertical;min-height:74px;line-height:1.6}
 #hud .hud-right{gap:5px;flex-wrap:wrap;justify-content:flex-end}
 #hud .hud-btn{white-space:nowrap;padding:6px 8px}
 @media(max-width:1440px){#hud .brand{font-size:14px;letter-spacing:0}#hud .date{font-size:11px}#hud .food-chip{display:none}}
+#hud{background:linear-gradient(#101f23ed,#11252ab8);backdrop-filter:blur(8px);padding:0 9px;gap:8px}
+#hud .hud-mid{gap:6px}
+.ledger,.ledger span,.stockline{display:flex;align-items:center;gap:8px}
+.ledger{background:#14252387;border:1px solid #d6c59050;border-radius:10px;padding:6px 10px;color:#f4dfaf;cursor:pointer;white-space:nowrap}
+.ledger span{gap:3px;font-size:13px}
+.ledger b{color:white}
+.stockline{justify-content:space-between;border-bottom:1px solid #80573642;padding:5px 0}
+.modal:has(.stockline),.modal:has([data-act=away]){background:radial-gradient(ellipse at top,#fff3d2,#d8b983);border:4px double #886132}
+.modal:has(.stockline) :is(.earth,h3,.modal-kicker,.x),.modal:has([data-act=away]) :is(.earth,h3,.modal-kicker,.x){color:#513519}
+#card summary{color:#efd2a1;padding:12px 0;cursor:pointer}
+.observeOnly :is(#bar,#card,#mapHint,#noticeStack,#hud .hud-right,.ledger,.brand){display:none!important}
+.observeOnly #hud:after{content:"Tab 返回";color:#ddc89f}
+@media(max-width:1450px){#hud .brand{display:none}#hud .hud-btn{padding:5px;font-size:12px}.ledger{gap:6px;padding:5px}.ledger small{display:none}}
+@media(max-width:1050px){#hud{flex-wrap:wrap;height:auto;padding:6px}#hud .hud-right{flex:1 0 100%;justify-content:center}.ledger span{font-size:11px}}
+#hud .descend{background:#56412b;border:1px solid #eac07a;color:#fff2c2;font-weight:bold;order:-1;flex:none}
+#lens .quietReturn{display:none}
+.observeOnly #lens{display:flex!important}
+.observeOnly #lens button:not(.quietReturn){display:none}
+.observeOnly #lens .quietReturn{display:block;width:auto;padding:0 10px}
+@media(min-width:1200px){#hud .brand{display:block}#hud .ledger small{display:inline}}
+@media(max-width:1200px){#hud .hud-right{overflow:visible}#hud .faith-rate{display:none}}
