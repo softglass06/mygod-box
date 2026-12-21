@@ -3,6 +3,7 @@ import random
 import world as W
 import land
 import ecology as E
+import incarnation as I
 
 def name(w,rng,used,parent=''):
     stage=w.get('wild',{}).get('script',0)
@@ -48,9 +49,15 @@ def record(w,msg,p=None):
     W.add_notice(w,'world',msg,p and p['id'])
     if p:W.add_memory(p,w['day'],msg)
 
-def transfer(w,old,new):
+def transfer(w,old,new,keys=None,merging=False):
+    if not new:
+        return I.seal(w,old)
+    if keys is None:
+        keys=I.held(w,old)
+        if not keys:return
+    I.route(w,old,new['id'],keys,'awake' if merging else 'latent')
     for k,v in w.get('wild',{}).get('spirits',{}).items():
-        if v==old:
+        if v==old and k in keys:
             w['wild']['spirits'][k]=new['id'] if new else None
             record(w,(new['name']+'继承了' if new else '无人承接，封存了')+k+'号特性。',new)
             if new and E.absorb(w,new,k):
@@ -64,6 +71,8 @@ def transfer(w,old,new):
                     record(w,title,new)
                     souls.recommend(w,new,'灵'+k[0]+str(rank(n)),title)
 
+    I.resolve(w,new)
+
 def power(z,pid,element):
     return sum(k.startswith(element) and v==pid for k,v in z['spirits'].items())
 
@@ -73,6 +82,7 @@ def rank(n):
 def death(w,p):
     z=w.get('wild',{})
     if p['id'] not in z.get('spirits',{}).values():return
+    I.death(w,p)
     beast=next((a for a in z['animals'] if a['id']==p.get('beastKiller')),None)
     if beast:
         E.evolve(w,beast,p['id'])
@@ -88,6 +98,7 @@ def step(w,d,busy):
     t=town.data(w)
     r=random.Random(w['seed']+d*557)
     people=W.alive_people(w)
+    I.daily(w,busy)
     E.daily(w,d,busy,people)
     people=W.alive_people(w)
     if d%5==0 or not z['trend']:
@@ -214,6 +225,7 @@ def step(w,d,busy):
     if a.get('species'):
         k=a['species']
         z['losses'][k]=z['losses'].get(k,0)+1
+    I.death(w,a)
     animals.remove(a)
     p=r.choice(party)
     if a.get('pack'):E.family_loss(w,a,p,r)
@@ -228,4 +240,11 @@ def step(w,d,busy):
         if a.get('species') and z.get('lesson'):
             candidates=[q for q in party if q.get('pathElement') in (None,a['id'][0])]
             if candidates:p=r.choice(candidates)
-        transfer(w,a['id'],p)
+        if z.get('sealHunt') and a['id'] in spirits.values():
+            I.seal(w,a['id'])
+        elif z.get('shareHunt') and len(party)>1 and len(keys:=I.held(w,a['id']))>1:
+            other=next(q for q in party if q!=p)
+            transfer(w,a['id'],p,keys[::2])
+            transfer(w,a['id'],other,keys[1::2])
+        else:
+            transfer(w,a['id'],p)

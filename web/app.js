@@ -2438,11 +2438,33 @@ Object.assign(ACTIONS,{
      (p.alive?'<button class="mini-btn gold" data-act="mandate" data-id="'+p.id+'">'+esc(p.mandate||'赋予权柄')+'</button>':'')+'</div>');
    panel('特别关注 · 代行',rows.join('')||'注视一位居民，即可在这里找到对方。','点击画像查看人物 · 点击权柄可更换或收回')
  },
+ relics(){
+  pauseWorld();
+  const z=S.wild, items=Object.entries(z.spirits), live=S.people.filter(p=>p.alive);
+  const options=live.map(p=>`<option value="${esc(p.id)}">${esc(p.name)} · ${p.pathElement||'未定系'}</option>`).join('');
+  const graves=S.people.filter(p=>!p.alive&&items.some(([,v])=>v===p.id));
+  const boxes=[...new Set(items.map(([,v])=>v).filter(v=>v?.startsWith('vault:')))];
+  panel('万物有灵 · 遗匣',`<p>时间会磨损意志，却不会磨损超凡。分开承接会撕裂残志。无人知晓匣中还剩多少旧念。</p>
+  <button class="path" data-act="relicPolicy">狩猎所得 · ${z.sealHunt?'一律封存':'当场吸收'}（点击切换）</button>
+  <button class="path" data-act="relicShare">当场吸收时 · ${z.shareHunt?'两名猎手分取多份特性':'由一人承接'}（点击切换）</button>
+  <h3>随葬特性</h3>${graves.map(p=>`<button class="path" data-act="relicGrave" data-id="${esc(p.id)}">封存 · ${esc(p.name)}（${items.filter(([,v])=>v===p.id).length} 份）</button>`).join('')||'暂无'}
+  <h3>封存中的遗匣</h3>${boxes.map((v,i)=>`<fieldset><legend>遗匣 ${i+1} · ${z.sealedDay?.[v]!=null?'已封存 '+(S.day-z.sealedDay[v])+' 日':'年代不详'}</legend>
+  ${items.filter(([,o])=>o===v).map(([k])=>`<label><input type="checkbox" value="${esc(k)}" checked> ${esc(k)}　</label>`).join('')}
+  <p><select>${options}</select></p><button class="path" data-act="relicOpen" data-id="${esc(v)}">将勾选的特性交给此人</button></fieldset>`).join('')||'尚无遗匣。可切换狩猎规则，或封存随葬特性。'}`,'一年六十日 · 启封后立即吸收')
+ },
+ relicShare(){story('relic',{mode:'share'},ACTIONS.relics)},
+ relicPolicy(){story('relic',{mode:'policy'},ACTIONS.relics)},
+ relicGrave(el){story('relic',{mode:'grave',owner:el.dataset.id},ACTIONS.relics)},
+ relicOpen(el){
+  const box=el.closest('fieldset'),keys=[...box.querySelectorAll('input:checked')].map(e=>e.value);
+  if(!keys.length)return toast('请勾选特性');
+  story('relic',{mode:'open',owner:el.dataset.id,target:box.querySelector('select').value,keys},ACTIONS.relics)
+ },
  ledger(){
  pauseWorld();const z=S.wild;
  const a=S.legacy;
  const book=a?.season?'<h3>'+a.season+' · 余粮可食 '+a.days+' 日</h3><p>在世 '+S.people.filter(p=>p.alive).length+' 人 · 历代 '+S.people.length+' 人 · 其中未满十六岁 '+S.people.filter(p=>p.alive&&p.isChild).length+' 人</p><p>仓容 '+a.capacity+' 份 · 粮窖 '+a.stores+' 座 · 超出部分露天存放，腐败加快。</p><p>本季采集 +'+a.gather+'　消耗 −'+a.eaten+'　腐败 −'+a.loss+'<br>耕田 '+a.fields.length+' 块 · 最近秋收 '+a.harvest+' 份</p><details><summary>氏族记事与田契</summary>'+a.fields.map(f=>'<p>田 ('+f.x+','+f.y+') · '+esc(S.people.find(p=>p.id===f.owner)?.name||'无主')+' · 地力 '+f.soil+' · '+(f.sown?'在田':'休耕')+'</p>').join('')+a.log.slice().reverse().map(t=>'<p>'+esc(t)+'</p>').join('')+'</details>':'';
- panel('河湾账簿',book+stocks().map((n,i)=>{
+ panel('河湾账簿','<button class="path" data-act="relics">万物有灵 · 遗匣与封存</button>'+book+stocks().map((n,i)=>{
  const data=z.trend.map(row=>row[i+1]).concat(n),max=Math.max(1,...data),min=Math.min(...data);
  const line=data.map((v,j)=>j*208/Math.max(1,data.length-1)+','+(31-28*(v-min)/Math.max(1,max-min))).join(' ');
  return '<div class="stockline">'+stockNames[i]+' '+n+'<svg viewBox="0 0 210 34" width="210"><polyline points="'+line+'" stroke="#936027" stroke-width="2" fill="none"/></svg>'+min+' – '+max+'</div>'
@@ -2454,7 +2476,7 @@ Object.assign(ACTIONS,{
  }).join('')+'<h3>兽群与村庄</h3><p>金 '+z.gold+' · '+(z.bows?'已制铁弩，可对空':'尚无铁弩，无法狩猎飞兽')+' · 围攻者 '+z.raiders.length+'</p><p>每人每十日需一份肉，超过三十日缺肉会减产，患病时死亡风险加倍。</p>'+(z.lesson?'<p>第 '+z.lesson.day+' 日的教训 · '+esc(z.lesson.text)+'</p>':'')+z.animals.filter(a=>a.strength>1).sort((a,b)=>b.strength-a.strength).slice(0,8).map(a=>'<div>'+esc(a.kind)+' · '+a.strength+' 份 · ('+a.x+', '+a.y+')</div>').join('')+z.log.slice(-12).reverse().map(([d,m])=>'<div>第 '+d+' 日　'+esc(m)+'</div>').join(''),'第 '+(z.trend[0]?.[0]||S.day)+' – '+S.day+' 日 · 各项独立刻度')
  },
  moreWorld(){
- pauseWorld();panel('俯瞰人间','<button class="path" data-act="town">营建 · 村庄与奇观</button><button class="path" data-act="ledger">账簿 · 资源与元素</button><button class="path" data-act="bubbleSwitch">'+(quietBubbles?'显示':'隐藏')+'村民对白</button><button class="path" data-act="observeOnly">静观世界 · Tab 返回</button><h3>暂离人间</h3><p>时间会真实推进并保存，遇到注视者的致命危机会提前返回。</p>'+choices([10,50,100].map(n=>[n,'离去 '+n+' 年','推进 '+n*60+' 日']),'away'))
+ pauseWorld();panel('俯瞰人间','<button class="path" data-act="town">营建 · 村庄与奇观</button><button class="path" data-act="ledger">账簿 · 资源与元素</button><button class="path" data-act="relics">万物有灵 · 遗匣与封存</button><button class="path" data-act="bubbleSwitch">'+(quietBubbles?'显示':'隐藏')+'村民对白</button><button class="path" data-act="observeOnly">静观世界 · Tab 返回</button><h3>暂离人间</h3><p>时间会真实推进并保存，遇到注视者的致命危机会提前返回。</p>'+choices([10,50,100].map(n=>[n,'离去 '+n+' 年','推进 '+n*60+' 日']),'away'))
  },
  bubbleSwitch(){quietBubbles=!quietBubbles;ACTIONS.moreWorld()},
  observeOnly(){closeModal();document.body.classList.add('observeOnly')},

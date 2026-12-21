@@ -68,7 +68,13 @@ class Game:
                     backup=self.world_path.with_name('world.before-0.6.json')
                     if not backup.exists():
                         shutil.copyfile(self.world_path,backup)
+                if 'inner' not in w:
+                    backup=self.world_path.with_name('world.before-souls.json')
+                    if not backup.exists():shutil.copyfile(self.world_path,backup)
                 self.world = world.upgrade(w)
+                import wild, incarnation
+                wild.init(self.world)
+                incarnation.ledger(self.world)
                 self.rev = int(data.get('rev', 0))
         except Exception:
             self.world = None
@@ -231,6 +237,9 @@ class Game:
                         world.advance_day(w)
                         if w.get('danger') or not world.alive_people(w) or any(e.get('urgent') and e['id']>=before_id for e in w.get('letters',[])):break
                     w['returnNews']=dict(days=w['day']-before,start=start,end=len(world.alive_people(w)))
+                elif op=='relic':
+                    import incarnation
+                    incarnation.command(w,body)
                 elif op=='replant':
                     import wild
                     z=wild.init(w)

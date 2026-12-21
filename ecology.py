@@ -113,11 +113,15 @@ def rank(z,p,e):
     return int(n>0)+int(n>=3)+int(n>=5)
 
 def evolve(w,a,old):
+    import incarnation as I
+    keys=I.held(w,old)
+    if keys:I.route(w,old,a['id'],keys,'latent')
     z=w['wild']
     for k,v in z['spirits'].items():
         if v==old:z['spirits'][k]=a['id']
     count=list(z['spirits'].values()).count(a['id'])
     adapt(z,a)
+    I.resolve(w,a)
     if not a['flying'] and not W.walkable(w,a['x'],a['y']):
         a['x'],a['y']=W.nearest_walkable(w,a['x'],a['y']) or W.CAMP
     if count>=5:
@@ -130,6 +134,8 @@ def evolve(w,a,old):
 
 def bite(w,a,b):
     z=w['wild']
+    import incarnation
+    incarnation.death(w,b)
     z['animals'].remove(b)
     evolve(w,a,b['id'])
 
