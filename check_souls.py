@@ -34,6 +34,8 @@ def run(browser,srv):
         souls.event(w,w['people'][0],'问','我该继续探矿，还是留下照顾家人？')
         souls.spotlight(w,w['people'][1],'首创','发现了一种新作物。')
         srv.game.rev+=1
+    page.wait_for_selector('[data-act=readHighlight]')
+    click('readHighlight')
     page.wait_for_selector('[data-act=dismissEvent]')
     click('dismissEvent')
     page.wait_for_selector('.overlay',state='hidden')

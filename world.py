@@ -297,6 +297,13 @@ def link_resident(w, p):
 
 
 def upgrade(w):
+    recorded={e['id'] for e in w.get('archive',[]) if e['kind']=='人物'}
+    for e in w.get('letters',[]):
+        if e['kind'] in ('荐','大事') and not e.get('topic','').startswith('愿'):
+            e['urgent']=e.get('topic') in ('围攻','兽群复仇')
+            if e['id'] not in recorded:
+                p=by_id(w,e['pid'])
+                w.setdefault('archive',[]).append(dict(e,kind='人物',name=p['name'] if p else '佚名'))
     for resident in alive_people(w):
         link_resident(w, resident)
     import souls

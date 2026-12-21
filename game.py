@@ -231,6 +231,13 @@ class Game:
             ok=isinstance(result,dict) and result.get('ok') is True
             return {'ok':ok,'message':'连接成功，模型已返回有效 JSON。' if ok else self.ai.last_error or '接口已响应，但测试格式不正确。','ai':self.ai.status()}
         with self.lock:
+            if action=='story' and body.get('op')=='seen':
+                w=self._require()
+                w['letters']=[e for e in w.get('letters',[]) if not (
+                    e['id']==body.get('id') and e['kind'] in ('荐','大事') and not e.get('urgent'))]
+                self.rev+=1
+                self._dirty=True
+                return self.state()
             if self.world and self.world.get('danger') and not (action=='story' and body.get('op')=='rescue'):
                 raise Reject('请先决定是否救人。')
             if action=='story':

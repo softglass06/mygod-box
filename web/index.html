@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#05080d">
-<title>神说 · 薪火相传 0.9.1</title>
+<title>神说 · 万物有灵 · 2.0 先行版</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='12' fill='%230b1119' stroke='%23e8c88a' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='4' fill='%23e8c88a'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="/ui.css">
 <script src="/app.js" defer></script>
@@ -17,6 +17,10 @@
   <main id="stage">
     <div id="mapwrap">
       <canvas id="map" width="1280" height="768" aria-label="像素世界地图"></canvas>
+      <nav id="divine" aria-label="神权">
+        <button data-act="letters">神谕</button><button data-act="land">神迹</button><button data-act="descend">降临</button>
+      </nav>
+      <div id="omens"></div>
       <div id="noticeStack"></div>
       <div id="mapHint"></div><div id="lens"><button class="quietReturn" data-act="resumeView">返回</button><button data-act="zoomOut">−</button><button data-act="home" id="scale">100%</button><button data-act="zoomIn">＋</button></div>
       <div id="ctxmenu" hidden></div>

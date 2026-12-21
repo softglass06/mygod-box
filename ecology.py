@@ -152,9 +152,35 @@ def approach(w,a,b,r):
             a.update(x=x,y=y)
             return
 
+TRADITIONS={'水':'共疗','火':'合猎','风':'巡游','土':'筑巢','雷':'疾袭'}
+
+def learn(w,beasts,d):
+    # 同族累积共同生活的经验，成员散失后仍由幸存者保留。
+    if d%15:return
+    clans=w['wild'].setdefault('clans',{})
+    for key in sorted({a['pack'] for a in beasts}):
+        kin=[a for a in beasts if a['pack']==key]
+        if len(kin)<2:continue
+        elder=max(kin,key=lambda a:a['strength'])
+        clan=clans.setdefault(key,dict(days=0,arts=[],leader=None))
+        clan.update(days=clan['days']+15,leader=elder['id'])
+        for a in kin:
+            if a['hp']<a['maxHp'] and '水' in clan['arts']:a['hp']+=1
+        if clan['days']%60:continue
+        votes=Counter(a['element'] for a in kin)
+        choice=next((k for k,_ in votes.most_common() if k not in clan['arts']),None)
+        if not choice:continue
+        clan['arts'].append(choice)
+        msg=elder['species']+'一族由'+elder['kind']+'领悟了「'+TRADITIONS[choice]+'」，开始传授同族。'
+        W.add_notice(w,'history',msg)
+
+def arts(z,a):
+    return set(z.get('clans',{}).get(a['pack'],{}).get('arts',[]))
+
 def ecology(w,d,r):
     z=w['wild']
     beasts=[a for a in z['animals'] if a.get('species')]
+    learn(w,beasts,d)
     counts=Counter(z['spirits'].values())
     people=[p for p in W.alive_people(w) if counts[p['id']]]
     hunted=z.get('hunt',{}).get('target')
@@ -217,12 +243,16 @@ def ecology(w,d,r):
         if not b or b['pack']==a['pack']:
             a.pop('prey')
             continue
+        skills=arts(z,a)
         approach(w,a,b,r)
+        if '风' in skills:approach(w,a,b,r)
         if distance(a,b)<=1:
             a.pop('prey')
             if b.get('flying') and not a.get('flying'):continue
-            winner,loser=(a,b) if r.random()<a['strength']/(a['strength']+b['strength']) else (b,a)
-            loser['hp']-=1+winner['strength']
+            attack=a['strength']+int('雷' in skills)
+            winner,loser=(a,b) if r.random()<attack/(attack+b['strength']) else (b,a)
+            allies='火' in arts(z,winner) and any(q is not winner and q['pack']==winner['pack'] and distance(q,winner)<=5 for q in beasts)
+            loser['hp']-=max(1,1+winner['strength']+int(allies)-int('土' in arts(z,loser)))
             if loser['hp']<=0:bite(w,winner,loser)
             else:a['prey']=b['id']
             break

@@ -92,10 +92,13 @@ def record_split(p,q):
 def spotlight(w,p,kind,text):
     if not p or not p['alive']:return
     letters=w.setdefault('letters',[])
-    if any(e.get('urgent') and e['pid']==p['id'] and e['text']==text for e in letters):return
-    letters.append(dict(id=W._nid(w),pid=p['id'],kind='大事',topic=kind,priority=200,
-                        day=w['day'],text=text,urgent=True))
-    if not w.get('visit'):w['speed']=0
+    urgent=kind in ('围攻','兽群复仇')
+    if any(e['pid']==p['id'] and e['text']==text for e in letters):return
+    e=dict(id=W._nid(w),pid=p['id'],name=p['name'],kind='大事',topic=kind,
+           day=w['day'],text=text,urgent=urgent)
+    letters.append(e)
+    w.setdefault('archive',[]).append(dict(e,kind='人物'))
+    if urgent and not w.get('visit'):w['speed']=0
 
 def recommend(w,p,kind,text):
     if not p or not p['alive']:return
@@ -109,9 +112,7 @@ def recommend(w,p,kind,text):
         return
     if p['watched'] or key in p.get('offered',[]):return
     p.setdefault('offered',[]).append(key)
-    events=w.setdefault('letters',[])
-    if not any(e['pid']==p['id'] and e.get('topic')==key for e in events):
-        events.append(dict(id=W._nid(w),pid=p['id'],kind='荐',topic=key,priority=100 if kind.startswith('灵') or kind=='tech' else min(3,w.get('likes',{}).get(kind,0)),day=w['day'],text=text+'。是否予以注视？'))
+    spotlight(w,p,key,text)
 
 def danger(w,p,cause):
     if not p['watched'] or not p['alive']:return False

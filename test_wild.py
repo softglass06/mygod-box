@@ -27,7 +27,7 @@ class Elements(unittest.TestCase):
         W.do_resurrect(self.w,self.a,1)
         self.assertEqual(wild.power(self.z,'p1','火'),0)
         self.assertEqual(wild.power(self.z,'p2','火'),6)
-        self.assertEqual(len(self.z['spirits']),40)
+        self.assertEqual(len(self.z['spirits']),60)
 
     def test_prayer(self):
         self.give(1,self.b)

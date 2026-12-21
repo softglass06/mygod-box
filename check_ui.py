@@ -223,12 +223,13 @@ def run(browser, url):
     assert mountains >= 5
     shot(page, '20-terraform')
 
-    # 世道面板 + 等到第一件蒸汽造物
+    # 文明面板可在发明前后打开。随机世界可能一直没有发明。
     if not st['steam']['inventions']:
-        st = advance_until(page, lambda s: len(s['steam']['inventions']) > 0, max_iter=500)
+        st = advance_until(page, lambda s: len(s['steam']['inventions']) > 0, max_iter=30)
         speed_click(page, 0)
         time.sleep(0.25)
         shot(page, '21-steam-world')
+    page.locator('[data-act=moreWorld]').click()
     page.locator('[data-act="civ"]').click()
     page.wait_for_selector('.civ-row')
     shot(page, '22-civ')
@@ -237,12 +238,14 @@ def run(browser, url):
     page.locator('[data-act="closeModal"]').first.click()
 
     # 众生列表
+    page.locator('[data-act=moreWorld]').click()
     page.locator('[data-act="roster"]').click()
     page.wait_for_selector('.list-row')
     shot(page, '23-roster')
     page.locator('[data-act="closeModal"]').first.click()
 
     # 设置面板
+    page.locator('[data-act=moreWorld]').click()
     page.locator('[data-act="settings"]').click()
     page.wait_for_selector('#aiBase')
     shot(page, '24-settings')

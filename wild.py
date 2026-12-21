@@ -34,7 +34,7 @@ def init(w):
         animals.append(dict(id='beast'+str(i),kind=k,x=x,y=y))
     spirits={}
     for element,kind in zip('火水风土雷',('火狐','水鹿','风狼','岩羊','雷狼')):
-        for i in range(8+4*(w["map"]["w"]//80-1)):
+        for i in range(12+6*(w["map"]["w"]//80-1)):
             uid=element+str(i+1)
             spirits[uid]=uid
             x,y=W.nearest_walkable(w,r.randrange(3,46),r.randrange(2,29))

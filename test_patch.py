@@ -40,7 +40,7 @@ class Patch(unittest.TestCase):
         leader=next(q for q in self.z['animals'] if q.get('vengeance'))
         self.assertEqual(leader['strength'],4)
         self.assertEqual(self.w['speed'],0)
-        self.assertEqual(len(self.z['spirits']),40)
+        self.assertEqual(len(self.z['spirits']),60)
         self.assertTrue(all(q in {a['id'] for a in self.z['animals']}|{'p1'} for q in self.z['spirits'].values()))
 
     def test_mail(self):

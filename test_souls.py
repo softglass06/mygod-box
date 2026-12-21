@@ -76,7 +76,7 @@ class Lives(unittest.TestCase):
         self.assertEqual({'图书馆','教堂'},{b['kind'] for b in t['books']})
         for i,j in next(a for a in t['sites'] if a['kind']=='木桥')['cells']:
             self.assertTrue(W.walkable(w,i,j))
-        self.assertTrue(any(e['kind']=='荐' for e in w['letters']))
+        self.assertTrue(any(e['kind']=='大事' for e in w['letters']))
 
     def test_wonder(self):
         w=self.w

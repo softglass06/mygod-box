@@ -29,6 +29,7 @@ with sync_playwright() as pw,tempfile.TemporaryDirectory() as tmp:
         page.wait_for_selector('#orb')
         page.wait_for_timeout(750)
         shot(page,'30-orb')
+        click('moreWorld')
         click('settings')
         page.fill('#aiBase','http://127.0.0.1:'+str(mock.server_port)+'/v1')
         page.fill('#aiKey','wrong')

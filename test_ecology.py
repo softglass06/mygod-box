@@ -20,6 +20,28 @@ class Ecology(unittest.TestCase):
         self.z['animals'].remove(self.beast(uid))
         wild.transfer(self.w,uid,p)
 
+    def test_clan_teaching(self):
+        beasts=[a for a in self.z['animals'] if a.get('species')]
+        before=dict(self.z['spirits'])
+        for d in range(15,61,15):E.learn(self.w,beasts,d)
+        for a in beasts:self.assertIn(a['element'],E.arts(self.z,a))
+        a=self.beast('水1')
+        a['hp']-=1
+        E.learn(self.w,beasts,75)
+        self.assertEqual(a['hp'],a['maxHp'])
+        self.assertEqual(before,self.z['spirits'])
+
+    def test_highlights(self):
+        self.w['speed']=3
+        souls.spotlight(self.w,self.a,'首创','发现新种')
+        self.assertEqual(self.w['speed'],3)
+        e=self.w['letters'][-1]
+        souls.guide(self.w,e)
+        W.upgrade(self.w)
+        self.assertTrue(any(x['id']==e['id'] for x in self.w['archive']))
+        souls.spotlight(self.w,self.a,'围攻','群兽来袭')
+        self.assertEqual(self.w['speed'],0)
+
     def test_distribution(self):
         for width in [80,160,320,640]:
             w=W.create_world(9)
@@ -42,7 +64,7 @@ class Ecology(unittest.TestCase):
             self.assertEqual(a['strength'],5)
         E.bite(self.w,a,self.beast('火1'))
         self.assertEqual(a['strength'],10)
-        self.assertEqual(len(self.z['spirits']),40)
+        self.assertEqual(len(self.z['spirits']),60)
 
     def test_real_lesson(self):
         self.take('火1',self.a)
