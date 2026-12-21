@@ -45,6 +45,11 @@ def main():
             assert ready, 'exe 服务未能启动'
             st, data = post(base, 'start', {'mode': 'free', 'names': ['a', 'b', 'c', 'd']})
             assert st == 200 and data['started'] and len(data['people']) == 4
+            assert 'town' in data and 'danger' in data
+            st,s=post(base,'watch',{'id':'p1','aware':True})
+            assert st==200 and s['people'][0]['awareWatch']
+            st,s=post(base,'story',{'op':'build','kind':'图书馆','wonder':True})
+            assert st==200 and s['town']['books']
             again = subprocess.run([str(EXE), '--no-browser', '--port', str(PORT), '--data', tmp],timeout=20)
             assert again.returncode==0
             assert get(base,'/api/state')[1]['started']

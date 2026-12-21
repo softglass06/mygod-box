@@ -38,7 +38,7 @@ ASSETS = {
     '/ui.css': ('ui.css', 'text/css'),
     '/app.js': ('app.js', 'text/javascript'),
 }
-ACTIONS = {'land','probe','silence','archive','enter','leave','walk','talk','journal','start', 'reset', 'speed', 'config', 'decree', 'intent', 'answer', 'confirm', 'cancel', 'watch', 'monologue'}
+ACTIONS = {'story','land','probe','silence','archive','enter','leave','walk','talk','journal','start', 'reset', 'speed', 'config', 'decree', 'intent', 'answer', 'confirm', 'cancel', 'watch', 'monologue'}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -192,7 +192,7 @@ def launch(args, directory):
                     import ctypes
                     ctypes.windll.user32.MessageBoxW(None,
                         '旧版游戏仍在运行。请先从旧版设置里保存并退出，或关闭旧程序，再打开最新版。为保护存档，本次不会启动第二个世界。',
-                        '神说 0.5.1 · 检测到旧版',0x40)
+                        '神说 0.6 · 检测到旧版',0x40)
                     return
                 return reopen(args, args.port)
             if owner is None and args.data is None:

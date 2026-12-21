@@ -85,6 +85,7 @@ def run(browser, url):
 
     # 关注 → 听心声（离线走本地独白）
     page.locator('#card [data-act="watch"]').first.click()
+    page.locator('[data-act="observe"]').first.click()
     page.wait_for_selector('#card .thought-box')
     page.locator('#card [data-act="monologue"]').click()
     page.wait_for_function("document.querySelector('#card .thought-box p').innerText.length > 3")

@@ -1,4 +1,5 @@
 """降临、人物选择与凡间见闻。"""
+import souls
 import re
 from collections import deque
 import world as W
@@ -40,11 +41,23 @@ def decide(w,d,rnd):
             trust=p['rel'].get(p['partner'],{}).get('trust',0)
             result=rnd.choices(['隐瞒','坦白','追随'],[4 if loyalty else 2,1+trust/20,
                        7 if c['layer'] in ('记忆','概念') else 1 if loyalty else 4])[0]
-        if result=='隐瞒':
+        if c.get('gentle') and old and old!=q and not c.get('decision'):
+            result=rnd.choices(['隐瞒','坦白','追随','私会','纠结'],
+                [4 if loyalty else 1,1+trust/20,1 if loyalty else 3,1 if loyalty else 4,3])[0]
+        if result=='私会':
+            p['destined']=q['id']
+            note=f'我和{name}约好以后私下见面。我还没想好怎么面对家里。'
+            W.add_memory(q,d,p['name']+'和我约了下一次私会。')
+        elif result=='纠结':
+            note=f'我想见{name}，又害怕失去现在的家。等过些日子再说吧。'
+            c['due']=d+90
+            p['choice']=c
+        elif result=='隐瞒':
             note=f'我把对{name}的感情藏了起来，打算避开这个人。'
             p['avoid']=q['id']
         else:
             if result=='追随' and old and old!=q:
+                souls.record_split(p,old)
                 p['partner']=old['partner']=None
                 old['heartbroken']=d
                 old['grief_until']=d+14
@@ -58,6 +71,8 @@ def decide(w,d,rnd):
             p.pop('avoid',None)
         W.add_memory(p,d,note)
         p['decision']=note
+        p['impression']=note
+        p['impressionDay']=d
         W.mark_thought(p,note)
         if p['watched']: W.add_notice(w,'world',p['name']+' · '+note,p['id'])
     v=w.get('visit')
@@ -111,6 +126,7 @@ def leave(w,p,b):
     fate=b.get('fate')
     if w['visit']['kind'] in ('new','wake'):
         if fate in ('sleep','vanish'):
+            w['letters']=[e for e in w.get('letters',[]) if e['pid']!=p['id']]
             w['people'].remove(p)
             if fate=='sleep':
                 p['slept']=w['day']
@@ -168,15 +184,17 @@ def talk(game,w,p,b):
     if score>=2 and p!=q and p['id'] not in q.setdefault('detected',[]):
         q['detected'].append(p['id'])
         W.add_memory(q,w['day'],p['name']+'知道得太多。莫非真是神明？')
-    reply=None
+    reply=souls.reply(w,q,text)
     past=[x['text'] for x in q.get('journal',[]) if '对我说' not in x['text']]
-    if game.ai.configured():
+    generated=False
+    if not reply and game.ai.configured() and (q['watched'] or p==q):
+        generated=True
         obj=game.ai.chat_json('你是架空河湾里的凡人，用第一人称简短回应。只知道自己的记忆，不能读心；可以犹豫、隐瞒或拒绝。不要把传闻当事实。仅返回 JSON 对象，reply 为台词。',
-            {'姓名':q['name'],'职业':q['job'],'性格':q['traits'],'往事':past[:2]+past[-6:],'重要决定':q.get('decision'),'记忆':q['memory'][-8:],
+            {'家庭':souls.family(w,q),'感受':q.get('impression'),'秘密':q.get('secret'),'打算':q.get('plan'),'姓名':q['name'],'职业':q['job'],'性格':q['traits'],'往事':past[:2]+past[-6:],'重要决定':q.get('decision'),'记忆':q['memory'][-8:],
              '伴侣':W.partner_name(w,q),'来者':p['name'] if p!=q else '心中的神明',
              '怀疑来者是神':score>=2,'之前':history[-6:],'对方说':text},max_tokens=230,timeout=14)
         if isinstance(obj,dict) and isinstance(obj.get('reply'),str): reply=obj['reply'].strip()[:360]
-    source='AI' if reply else '本地'
+    source='AI' if generated and reply else '本地'
     if not reply:
         memories=past
         if p==q and not history: reply='你听得见我吗？你借我的眼睛，是想看谁？'

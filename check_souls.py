@@ -1,0 +1,69 @@
+"""临时世界，离线验证 0.6。"""
+from check_ui import LocalServer, Thread, tempfile, sync_playwright, shot
+import world as W
+
+def run(browser,srv):
+    page=browser.new_page(viewport={'width':1366,'height':768})
+    page.set_default_timeout(5000)
+    errors=[]
+    page.on('pageerror',lambda e:errors.append(str(e)))
+    page.goto('http://'+srv.addr)
+    def click(act,index=0):
+        page.locator('[data-act="'+act+'"]').nth(index).click()
+    click('chooseMode')
+    page.select_option('#destiny','custom')
+    page.select_option('#worldSize','160')
+    page.locator('.profile input[placeholder="职业"]').first.fill('矿工')
+    click('entryStart')
+    click('speed')
+    page.evaluate("selectPerson('p1')")
+    click('watch')
+    click('observe',1)
+    page.wait_for_selector('.bust')
+    click('idea')
+    page.select_option('#trigger','记忆')
+    page.fill('#words','他在雨里等过我。')
+    click('plant')
+    page.wait_for_selector('[data-act=forget]')
+    shot(page,'34-soul')
+    with srv.game.lock:
+        w=srv.game.world
+        assert w['people'][0]['awareWatch']
+        W.kill(w,w['people'][0],w['day'],'意外离世')
+        srv.game.rev+=1
+    page.wait_for_selector('#crisis')
+    page.keyboard.press('Escape')
+    click('rescue')
+    page.wait_for_selector('#crisis',state='hidden')
+    assert not w['speed'] and w['people'][0]['shield']
+    with srv.game.lock:
+        for _ in range(6):W.advance_day(w)
+        srv.game.rev+=1
+    page.wait_for_function("S.letters.some(x=>x.kind==='谢')")
+    click('closeCard')
+    click('town')
+    click('wonder',2)
+    page.wait_for_selector('#room')
+    shot(page,'35-chapel')
+    click('book')
+    page.wait_for_selector('.page')
+    click('closeModal')
+    page.evaluate('zoom(0.01)')
+    page.wait_for_function("document.querySelector('#scale').textContent==='25%'")
+    shot(page,'36-atlas')
+    assert not errors,errors
+    print('PASS souls')
+    page.close()
+
+if __name__=='__main__':
+    with sync_playwright() as pw,tempfile.TemporaryDirectory() as tmp:
+        browser=pw.chromium.launch(channel='msedge',headless=True)
+        srv=LocalServer(0,tmp)
+        srv.game.ai.enabled=False
+        srv.game.ai.key=''
+        Thread(target=srv.serve_forever,daemon=True).start()
+        try: run(browser,srv)
+        finally:
+            browser.close()
+            srv.shutdown()
+            srv.game.close()

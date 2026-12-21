@@ -12,8 +12,8 @@ def run(browser,url):
     page.select_option('#land','lake')
     click('entryStart')
     click('speed')
-    assert page.locator('#luna').is_visible()
-    assert '0.5' in page.inner_text('#hud')
+    assert page.locator('#luna').count()==0
+    assert '0.6' in page.inner_text('#hud')
     page.evaluate("startIntent({action:'terraform',shape:'育林',tile:[28,12]})")
     click('confirmDecree')
     click('land')

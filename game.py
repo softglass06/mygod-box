@@ -14,6 +14,7 @@ import land
 from copy import deepcopy
 import intent
 import world
+import souls, town
 from intent import Reject
 
 SPEED_RATE = {0: 0.0, 1: 2.0, 3: 6.0, 10: 20.0}
@@ -60,8 +61,8 @@ class Game:
                 data = json.load(f)
             w = data.get('world')
             if isinstance(w, dict) and w.get('people') and w.get('map'):
-                if w.get('saveVersion')!=51:
-                    backup=self.world_path.with_name('world.before-0.5.1.json')
+                if w.get('saveVersion')!=60:
+                    backup=self.world_path.with_name('world.before-0.6.json')
                     if not backup.exists():
                         shutil.copyfile(self.world_path,backup)
                 self.world = world.upgrade(w)
@@ -72,7 +73,7 @@ class Game:
     def _save(self):
         if not self.world:
             return
-        self.world['saveVersion']=51
+        self.world['saveVersion']=60
         tmp = self.world_path.with_suffix('.tmp')
         with open(tmp, 'w', encoding='utf-8') as f:
             json.dump({'world': self.world, 'rev': self.rev}, f, ensure_ascii=False)
@@ -106,6 +107,9 @@ class Game:
                     days = min(days, 30)
                     for _ in range(days):
                         world.advance_day(self.world)
+                        if self.world.get('danger'):
+                            self._acc=0
+                            break
                     self.rev += 1
                     self._dirty = True
                 if self._dirty and now - self._last_save > 2.5:
@@ -143,6 +147,7 @@ class Game:
         payload = {'当前人物': me, '此刻的引子': hint or '这些日子',
                    '今日': {'神历': w['year'], '在营人数': len(world.alive_people(w)),
                             '存粮': round(w['stockpile'], 1), '是否有祭坛': bool(w['altars'])}}
+        payload.update(家庭=souls.family(w,p),心愿=p.get('plan'),感受=p.get('impression'),察觉注视=p.get('awareWatch',False),秘密=p.get('secret'))
         return payload, p['name']
 
     def _generate_thought(self, pid, hint=''):
@@ -176,7 +181,7 @@ class Game:
         with self.lock:
             w = self.world
             p = world.by_id(w, pid) if w else None
-            if not w or not p or w is not origin or epoch!=p.get('mindRev',0):
+            if not w or not p or not p['alive'] or w is not origin or epoch!=p.get('mindRev',0):
                 return None
             p['thought'] = thought
             p['thought_src'] = src
@@ -205,6 +210,24 @@ class Game:
             ok=isinstance(result,dict) and result.get('ok') is True
             return {'ok':ok,'message':'连接成功，模型已返回有效 JSON。' if ok else self.ai.last_error or '接口已响应，但测试格式不正确。','ai':self.ai.status()}
         with self.lock:
+            if self.world and self.world.get('danger') and not (action=='story' and body.get('op')=='rescue'):
+                raise Reject('请先决定是否救人。')
+            if action=='story':
+                w=self._require()
+                op=body.get('op')
+                if op=='rescue':souls.resolve(w,body)
+                elif self.pending or w.get('visit'):raise Reject('请先结束神谕或返回俯瞰。')
+                elif op=='guide':souls.guide(w,body)
+                elif op=='suggest':souls.suggest(w,body)
+                elif op=='forget':
+                    p=world.by_id(w,body.get('id'))
+                    if p:p['ideas']=[x for x in p.get('ideas',[]) if x['id']!=body.get('idea')]
+                elif op=='build':town.build(w,body)
+                else:raise Reject('未知操作')
+                w.pop('undo',None)
+                self.rev+=1
+                self._save()
+                return self.state()
             if action=='land':
                 w=self._require()
                 if self.pending or w.get('visit'):raise Reject('请先结束神谕或返回俯瞰。')
@@ -270,6 +293,8 @@ class Game:
         names = [str(n)[:12] for n in names[:4]]
         names += ['']*(4-len(names))
         w = world.create_world(secrets.randbits(32), mode, names)
+        souls.setup(w,body)
+        town.init(w,body)
         mortal.begin(w,body)
         self._acc = 0.0
         self.world = w
@@ -311,9 +336,16 @@ class Game:
         p = world.by_id(w, body.get('id'))
         if not p:
             raise Reject('没有找到这个人。')
+        if not p['alive']:raise Reject('亡者无法接受注视。')
         p['watched'] = not p['watched']
+        p['mindRev']=p.get('mindRev',0)+1
+        p['awareWatch']=p['watched'] and bool(body.get('aware'))
+        w['letters']=[e for e in w.get('letters',[]) if e['pid']!=p['id'] or e['kind'] not in ('荐','问')]
         if p['watched']:
-            world.mark_thought(p, '被造物者第一次注视')
+            p['askDay']=w['day']+30
+            p.setdefault('plan','我想把'+p['job']+'的本领学好。')
+            if p['awareWatch']:world.add_memory(p,w['day'],'我感到神明正看着我。')
+            world.mark_thought(p, '感到神明的目光' if p['awareWatch'] else '此生的打算')
         else:
             p['thought_pending'] = ''
         self.rev += 1

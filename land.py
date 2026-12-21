@@ -23,8 +23,8 @@ def record(w,item):
         x,y=item['tile']
         mark['tile']=[x,y]
         cells=[]
-        for j in range(max(0,y-1),min(y+2,W.H)):
-            for i in range(max(0,x-1),min(x+2,W.W)):
+        for j in range(max(0,y-1),min(y+2,w['map']['h'])):
+            for i in range(max(0,x-1),min(x+2,w['map']['w'])):
                 value=W.tile_at(w,i,j)
                 if value==1 and kind=='育林':continue
                 altar=next((a for a in w['altars'] if (i,j)==(a['x'],a['y'])),None)

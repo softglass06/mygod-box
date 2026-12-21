@@ -4,7 +4,8 @@
    《神说》像素沙盒 · 前端
    ========================================================================== */
 const $ = (s, r = document) => r.querySelector(s);
-const T = 32, MW = 80, MH = 48, CW = 1280, CH = 768;
+let MW=80,MH=48;
+const T = 32, CW = 1280, CH = 768;
 const CAMP = [21, 12];
 const LAYERS = ['情感','意志', '认知', '记忆', '因果', '概念'];
 const LAYER_DESC = {
@@ -51,13 +52,13 @@ const NAME_HINTS = [
 ];
 
 const C = {
-  grass: '#2b4638', grass2: '#31513f', grass3: '#3d634d',
-  water: '#173650', water2: '#24577c', water3: '#3b7aa3',
-  sand: '#6a5b43', sand2: '#7c6b4f', sandDark: '#584b38',
-  camp: '#463b2f', camp2: '#54463a', camp3: '#3a3128',
-  tree: '#193227', tree2: '#244a39', treeHi: '#356853', trunk: '#3a2b20',
+  grass: '#557f4c', grass2: '#59844e', grass3: '#739b56',
+  water: '#23658a', water2: '#3487ab', water3: '#74c3cc',
+  sand: '#b99c69', sand2: '#b09662', sandDark: '#907348',
+  camp: '#93694a', camp2: '#a67f59', camp3: '#7c5941',
+  tree: '#204837', tree2: '#2b6641', treeHi: '#65a051', trunk: '#3a2b20',
   field: '#4d4a2c', field2: '#6a6437', crop: '#8aa45c',
-  hutWall: '#5b4634', hutRoof: '#7d4a38', hutRoof2: '#935a44', window: '#e8c88a',
+  hutWall: '#d9a86b', hutRoof: '#8d4233', hutRoof2: '#c4653f', window: '#e8c88a',
   stone: '#7a8794', stoneDark: '#596470', stoneLight: '#a9b6c2', gold: '#e8c88a',
   skin: '#e3b68d', skin2: '#c9956d',
 };
@@ -145,6 +146,7 @@ function applyState(s, opts = {}) {
     if (S?.visit && !s.visit) closeModal();
   }
   S = s;
+  if(s.map){MW=s.map.w;MH=s.map.h}
   document.body.classList.toggle('visiting',!!s.visit);
   if (!s.started) {
     prayerSpeed=0;
@@ -157,11 +159,12 @@ function applyState(s, opts = {}) {
     return;
   }
   if (!wasStarted || entryOpen) {
+    lastLetter=0;
     entryOpen = false;
     closeModal();
     $('#entry').hidden = true;
     $('#game').hidden = false;
-    paintMoon($('#luna'));
+
     startCanvas();
   }
   for (const p of s.people) {
@@ -179,6 +182,7 @@ function applyState(s, opts = {}) {
   renderHud();
   updateCard();
   updateHint();
+  checkLetters();
   if (!s.visit) handleNotices(!!opts.fresh);
 }
 
@@ -252,7 +256,7 @@ function paintMoon(el){
 
  if(el && el.clientWidth)orb(el);
 }
-window.addEventListener('resize',()=>{paintMoon($('#orb'));paintMoon($('#luna'));});
+window.addEventListener('resize',()=>{paintMoon($('#orb'));});
 function renderEntry() {
   const el = $('#entry');
   el.hidden = false;
@@ -261,7 +265,7 @@ function renderEntry() {
   if (entryStep === 1) {
     el.innerHTML = `${stars}
       <div class="entry-inner">
-        <canvas id="orb"></canvas><div class="entry-brand">神 说</div><small class="edition">河湾之月 · 0.5.1</small>
+        <canvas id="orb"></canvas><div class="entry-brand">神 说</div><small class="edition">众生有灵 · 0.6</small>
         <div class="entry-sub">永恒之中，万物未生。</div>
         <div class="entry-question">你是否选择超脱世俗的一切，<br>凭自身度过永恒？</div>
         <div class="mode-cards">
@@ -289,7 +293,9 @@ function renderEntry() {
           <label><input type="radio" name="origin" value="foreign"> 外神降临<small>四年后抵达，世间已有往事</small></label>
         </div>
         <label class="land">东岸地貌　<select id="land"><option value="plain">草原</option><option value="forest">密林</option><option value="lake">湖泊</option></select></label>
-        <div class="entry-sub">河湾边只有四个人，和一堆还没点亮的柴。</div>
+        <div class="origins setup"><label>世界大小 <select id="worldSize">${[80,160,320,640].map(n=>'<option value="'+n+'">'+n+' × '+n*.6+'</option>').join('')}</select></label>
+        <label class="land">初民命运 <select id="destiny"><option value="fixed">既定命运</option><option value="strangers">陌生初民</option><option value="random">随机人生</option><option value="custom">亲手编织</option></select></label></div>
+        <div class="land" id="profiles" hidden></div>
         <div class="names-grid">
           ${DEFAULT_NAMES.map((n, i) => `
             <div class="name-card">
@@ -312,7 +318,7 @@ async function startWorld() {
   const names = inputs.map(i => i.value.trim());
   try {
     const origin=$('input[name=origin]:checked').value;
-    const res = await post('start', { mode: entryMode, names:origin==='foreign'?DEFAULT_NAMES:names, origin, land:$('#land').value });
+    const res = await post('start', { mode: entryMode, names:origin==='foreign'?DEFAULT_NAMES:names, origin, size:+$('#worldSize').value, fate:origin==='foreign'?'fixed':$('#destiny').value,profiles:readProfiles(),land:$('#land').value });
     pos = {};
     selectedId = null;
     twistPick = null;
@@ -341,7 +347,7 @@ function renderHud() {
   const ai = S.ai || {};
   const html = `
     <div class="hud-left">
-      <div class="brand">神说 <small class="edition">0.5.1</small></div>
+      <div class="brand">神说 <small class="edition">0.6</small></div>
       <div class="date">神历 <b>${S.year}</b> 年 · 第 ${S.dayOfYear} 日</div>
     </div>
     <div class="hud-mid">
@@ -350,6 +356,7 @@ function renderHud() {
     </div>
     <div class="hud-right">
       ${faith}
+      <button class="hud-btn" data-act="town">营建</button><button class="hud-btn ${S.letters.length?'alert':''}" data-act="letters">来信 ${S.letters.length||''}</button>
       <button class="hud-btn" data-act="land">神迹${S.land?.undo?" · 可撤回":""}</button>
       <button class="hud-btn descend" data-act="descend">降临</button>
       <button class="hud-btn ${S.prayers.length ? 'alert' : ''}" data-act="prayers">${S.silent?'祈祷 · 静默':'祈祷'}${S.prayers.length ? `<i>${S.prayers.length}</i>` : ''}</button>
@@ -360,7 +367,7 @@ function renderHud() {
   if(S.visit){
     if(hudCache==='visit'+S.visit.id+'-'+S.day+'-'+S.speed)return;
     const me=selfPerson();
-    $('#hud').innerHTML='<div class="hud-left">凡间 0.5.1 · '+esc(me.name)+'　神历 '+S.year+' 年 '+S.dayOfYear+' 日</div><div class="speeds">'+sp+'</div><div class="hud-right">'+(S.visit.aware?'<button class="hud-btn" data-act="inner">心中交谈</button>':'')+'<button class="hud-btn" data-act="archive">读史</button><button class="hud-btn" data-act="near">身边的人</button><button class="hud-btn" data-act="depart">离开凡间</button></div>';
+    $('#hud').innerHTML='<div class="hud-left">凡间 0.6 · '+esc(me.name)+'　神历 '+S.year+' 年 '+S.dayOfYear+' 日</div><div class="speeds">'+sp+'</div><div class="hud-right">'+(S.visit.aware?'<button class="hud-btn" data-act="inner">心中交谈</button>':'')+'<button class="hud-btn" data-act="archive">读史</button><button class="hud-btn" data-act="near">身边的人</button><button class="hud-btn" data-act="depart">离开凡间</button></div>';
     hudCache='visit'+S.visit.id+'-'+S.day+'-'+S.speed;return;
   }
   if (html !== hudCache) {
@@ -491,6 +498,7 @@ function cardHtml(p) {
       <button class="x" data-act="closeCard" aria-label="关闭">✕</button>
     </div>`;
   h += `<p class="bio">${esc(p.traits.desc)}。${alive ? `此刻${esc(p.activity)}。` : `第 ${p.diedDay} 日${esc(p.cause)}。`}</p>`;
+  h+=soulCard(p);
   if (tags.length) h += `<div class="tags">${tags.join('')}</div>`;
   if (alive) {
     h += `<div class="stats">
@@ -599,6 +607,7 @@ function closeModal() {
   modalKind = null;
 }
 function closeModalSafe() {
+  if(modalKind==='danger')return;
   if (modalKind === 'question' || modalKind === 'preview') { flowCancel(); return; }
   if (['layer', 'ability', 'dream', 'shape', 'disaster'].includes(modalKind)) { closeSubModal(); return; }
   closeModal();
@@ -1183,6 +1192,7 @@ const ACTIONS = {
   },
   dreamSubmit() { dreamSubmit(); },
   watch(el) {
+    if(!S.people.find(p=>p.id===el.dataset.id).watched)return chooseWatch(el.dataset.id);
     post('watch', { id: el.dataset.id }).then(res => {
       applyState(res);
       const p = res.people.find(x => x.id === el.dataset.id);
@@ -1312,7 +1322,7 @@ function drawTile(g, x, y, type, now) {
     if (h > 0.15) g.fillRect(ox + 4 + ((h * 21) | 0) % 18, oy + 6 + ((h * 53) | 0) % 20, 4, 4);
     if (h < 0.12) { g.fillStyle = '#d9b97c'; g.fillRect(ox + 18, oy + 20, 4, 4); }
     else if (h > 0.9) { g.fillStyle = '#b58bd0'; g.fillRect(ox + 10, oy + 10, 4, 4); }
-  } else if (type === 1) {
+  } else if (type === 1 || type===10) {
     g.fillStyle = C.water; g.fillRect(ox, oy, T, T);
     const ph = now / 620 + x * 0.7 + y * 0.45;
     const wx = ((Math.sin(ph) + 1) * 5) | 0;
@@ -1327,6 +1337,17 @@ function drawTile(g, x, y, type, now) {
     g.fillRect(ox + 20 - ((h * 17) | 0) % 10, oy + 22, 4, 4);
   } else if (type === 3) {
     baseGrass(g, ox, oy, h);
+    g.fillStyle='#28463380';g.fillRect(ox+3,oy+22,27,7);
+    if(h<.37){
+      g.fillStyle=C.trunk;g.fillRect(ox+13,oy+18,6,11);
+      for(let i=0;i<3;i++){
+        let u=ox+3+i*3,v=oy+19-8*i;
+        g.fillStyle='#1b4337';g.fillRect(u,v,26-i*6,6);
+        g.fillStyle='#347655';g.fillRect(u+3,v-5,20-i*6,8);
+        g.fillStyle='#76a855';g.fillRect(u+5,v-5,5,4)
+      }
+      return
+    }
     g.fillStyle = C.trunk; g.fillRect(ox + 12, oy + 18, 8, 10);
     g.fillStyle = C.tree;
     g.fillRect(ox + 8, oy, 16, 4); g.fillRect(ox + 4, oy + 4, 24, 4);
@@ -1366,6 +1387,8 @@ function drawTile(g, x, y, type, now) {
     g.fillStyle = C.hutRoof2;
     g.fillRect(ox + 8, oy + 4, 8, 2); g.fillRect(ox + 16, oy + 10, 10, 2);
     g.fillStyle = C.window; g.fillRect(ox + 18, oy + 18, 6, 6);
+    g.fillStyle='#5b372b';g.fillRect(ox+4,oy+15,25,2);g.fillRect(ox+6,oy+17,2,11);g.fillRect(ox+21,oy+18,1,7);g.fillRect(ox+23,oy+2,4,8);
+    g.fillStyle='#de8150';g.fillRect(ox+5,oy+9,15,2);g.fillRect(ox+10,oy+5,12,2);
   } else if (type === 7) {
     baseGrass(g, ox, oy, h);
     g.fillStyle = C.stoneDark; g.fillRect(ox + 4, oy + 24, 24, 6);
@@ -1612,6 +1635,7 @@ function drawPerson(g, p, now) {
   const q = pos[p.id] || { x: p.x, y: p.y };
   const cx = q.x * T + T / 2;
   const feetY = q.y * T + T * 0.86;
+  if(p.shield>S.day){g.save();g.strokeStyle='#ffe398';g.fillStyle='#ffcb482f';g.lineWidth=2;g.beginPath();g.arc(cx,feetY-11,20,0,Math.PI*2);g.fill();g.stroke();g.restore()}
   const child = p.isChild;
   const sc = child ? 0.74 : 1;
   const isSel = selectedId === p.id || S.visit?.id===p.id;
@@ -1641,6 +1665,15 @@ function drawPerson(g, p, now) {
   g.fillStyle = hair; g.fillRect(-7, -37, 14, 6); g.fillRect(-8, -34, 3, 9); g.fillRect(5, -34, 3, 9);
   if (female) { g.fillRect(-9, -30, 3, 7); g.fillRect(6, -30, 3, 7); }
   g.fillStyle = '#2a211d'; g.fillRect(-3, -29, 2, 2); g.fillRect(2, -29, 2, 2);
+  g.fillStyle='#58382a';g.fillRect(-8,-14,16,2);g.fillStyle='#ffd189';g.fillRect(-2,-14,4,2);
+  if(['矿工','伐木工','木匠','工匠'].includes(p.job)){
+    g.fillStyle='#704126';g.fillRect(11,-25,2,20);
+    g.fillStyle='#bdd0d5';g.fillRect(7,-26,p.job==='矿工'?12:7,4);
+    if(p.job==='矿工'){g.fillStyle='#7d7881';g.fillRect(-8,-37,16,6);g.fillStyle='#ffc965';g.fillRect(-2,-37,4,5)}
+  }else if(['神学家','史学家','抄书人'].includes(p.job)){
+    g.fillStyle=p.job==='神学家'?'#7f3032':'#315157';g.fillRect(-8,-38,16,6);g.fillRect(-5,-41,10,4);
+    g.fillStyle='#e9b350';g.fillRect(-8,-34,16,2);g.fillRect(-2,-22,4,6)
+  }
   if (p.abilities && p.abilities.length) { g.fillStyle = C.gold; g.fillRect(-2, -44, 4, 4); }
   g.restore();
 
@@ -1698,6 +1731,7 @@ function drawWorld(now) {
   const scale=Math.round(cam.z*100)+'%';if($('#scale').textContent!==scale)$('#scale').textContent=scale;
   g.save();g.scale(cam.z,cam.z);g.translate(-cam.x,-cam.y);
   const tiles = S.map.tiles;
+  if(cam.z<=Math.max(.3,40/MW)+.001){atlas(g,tiles);g.restore();return;}
   for (let y = Math.floor(cam.y/T); y < Math.min(MH,(cam.y+CH/cam.z)/T); y++) {
     for (let x = Math.floor(cam.x/T); x < Math.min(MW,(cam.x+CW/cam.z)/T); x++) drawTile(g, x, y, tiles[y][x], now);
   }
@@ -1708,6 +1742,7 @@ function drawWorld(now) {
       g.fillRect(x*T+18,y*T+25,3,5);
     }
   }
+  drawVillage(g);
   drawGlow(g, now);
   drawInventions(g, now);
   drawWeather(g, now);
@@ -1762,6 +1797,12 @@ function onCanvasClick(e) {
   const pt = canvasPoint(e);
   if(dragged){dragged=false;return;}
   const p = personAt(pt.x, pt.y);
+  const tile=[Math.floor(pt.x/T),Math.floor(pt.y/T)];
+  const site=S.town.sites.find(a=>a.cells.some(c=>c[0]===tile[0]&&c[1]===tile[1]));
+  if(!twistPick&&site&&!p){
+    if(S.visit&&dist(selfPerson(),site)>3)return travel(...tile);
+    return openSite(site)
+  }
   if(S.visit){
     if(p && dist(p,selfPerson())<=9) return p.id===S.visit.id?ACTIONS.near():meet(p);
     return travel(Math.floor(pt.x/T),Math.floor(pt.y/T));
@@ -1786,7 +1827,7 @@ function onCanvasClick(e) {
     if(forest)return showLand(forest.id);
     toast('自然林 · 居民可自行来此伐木');return;
   }
-  if ([0, 2, 4, 5].includes(type)) showCtx(e, tx, ty);
+  if ([0, 1, 2, 4, 5].includes(type)) showCtx(e, tx, ty);
 }
 
 function showCtx(e, tx, ty) {
@@ -1795,7 +1836,7 @@ function showCtx(e, tx, ty) {
   let px = e.clientX - rect.left + 10;
   let py = e.clientY - rect.top + 10;
   px = Math.max(6, Math.min(px, rect.width - 206));
-  py = Math.max(6, Math.min(py, rect.height - 230));
+  py = Math.max(6, Math.min(py, rect.height - 290));
   ctxInfo = { x: tx, y: ty };
   const cost = a => {
     if (S.mode === 'free') return '∞';
@@ -1805,7 +1846,7 @@ function showCtx(e, tx, ty) {
   };
   const menu = $('#ctxmenu');
   menu.innerHTML = `
-    <button class="ctx-btn" data-act="ctxAltar">在此建立祭坛<small>${cost('build_altar')}</small></button>
+    <button class="ctx-btn" data-act="ctxTown">在此营建…</button><button class="ctx-btn" data-act="ctxAltar">在此建立祭坛<small>${cost('build_altar')}</small></button>
     <button class="ctx-btn" data-act="ctxTerraform">改天换地于此…<small>${cost('terraform')}</small></button>
     <button class="ctx-btn" data-act="ctxDisaster">降下天灾…<small>${cost('disaster')}</small></button>
     <button class="ctx-btn" data-act="ctxRain">降下甘霖<small>${cost('rain')}</small></button>
@@ -1868,7 +1909,7 @@ function follow(){
 }
 function zoom(f,pt){
   const old=cam.z;
-  cam.z=Math.min(4,Math.max(S.visit?1.6:.5,old*f));
+  cam.z=Math.min(4,Math.max(S.visit?1.6:40/MW,old*f));
   cam.x+=(pt?pt.x-cam.x:CW/2/old)*(1-old/cam.z);
   cam.y+=(pt?pt.y-cam.y:CH/2/old)*(1-old/cam.z);
   follow();hideCtx();
@@ -2060,3 +2101,203 @@ Object.assign(ACTIONS,{
   undoLand(){if(confirm('回到最近一次改地或天灾前？这会撤销该次施法后同日的其他变化。'))landAction({op:'undo'})},
   release(el){landAction({op:'release',id:el.dataset.id})}
 });
+
+// 众生有灵
+document.addEventListener('change',e=>{
+  if(e.target.id!=='destiny')return;
+  const area=$('#profiles');
+  area.hidden=e.target.value!=='custom';
+  document.querySelectorAll('.name-hint').forEach(x=>x.hidden=e.target.value!=='fixed');
+  if(!area.children.length)area.innerHTML=[0,1,2,3].map(i=>`<div class="profile">
+  初民 ${i+1}<input type="number" min="18" max="65" value="24" title="年龄">
+  <input placeholder="职业"><input placeholder="性格"><input placeholder="过往"><input placeholder="秘密">
+  <select><option value="-1">独自前来</option>${[0,1,2,3].filter(x=>x!==i).map(x=>'<option value="'+x+'">初民 '+(x+1)+'</option>').join('')}</select>
+  <select><option>暗恋</option><option>伴侣</option><option>挚友</option></select></div>`).join('')
+});
+function readProfiles(){
+  return [...document.querySelectorAll('.profile')].map(row=>{
+    const [age,job,trait,past,secret,to,bond]=[...row.querySelectorAll('input,select')].map(x=>x.value);
+    return {age,job,trait,past,secret,to,bond}
+  })
+}
+function portrait(p){
+  const seed=[...p.id+p.name].reduce((x,c)=>(x*31+c.charCodeAt(0))>>>0,3);
+  const cv=document.createElement('canvas');cv.width=cv.height=40;
+  const g=cv.getContext('2d');
+  const r=(c,...boxes)=>boxes.forEach(b=>{g.fillStyle=c;g.fillRect(...b)});
+  const dark='#241d29',light='#ffdb9d',gold='#db9d54',skin=['#e5a272','#bf805e','#efa87c'][seed%3],
+    hair=p.age>55?'#bab8ad':['#603128','#412936','#913f25','#4d3940','#bd7337'][(seed>>4&255)%5],
+    cloth=({神学家:'#813d50',矿工:'#667185',史学家:'#486280',草医:'#40826c'})[p.job]||['#437574','#994e39','#795681'][seed%3];
+  r('#192537',[0,0,40,40]);r('#374558',[3,6,34,34],[6,3,28,34]);r('#676052',[7,8,26,24],[10,5,20,26]);
+  for(let i=0;i<18;i++)r('#af9767',[(i*13)%36+2,3+(i*7)%24,1,1]);
+  r(dark,[12,6,16,23],[9,10,21,15],[7,14,24,7],[13,26,13,7],[7,30,25,10],[3,34,33,6]);
+  r(hair,[10,10,17,14],[13,7,13,6],[8,14,6,6]);
+  r('#9e5747',[16,22,9,10],[12,16,17,8],[15,22,12,5]);
+  r(skin,[15,13,13,11],[17,21,9,5],[12,18,3,4]);r(light,[26,14,2,6],[22,20,2,1],[19,24,6,1]);
+  r(hair,[12,11,8,5],[13,14,3,6],[18,10,7,4],[24,12,4,3]);
+  if(p.sex==='f')r(hair,[10,17,3,15],[8,25,5,7],[12,23,2,5]);else if(seed%2)r(hair,[15,23,3,4],[17,26,8,2],[25,24,2,2]);
+  r(dark,[16,16,5,1],[24,16,4,1],[18,18,2,2],[25,18,2,2],[21,23,3,1]);
+  r('#fff1c8',[17,18,1,2],[24,18,1,2],[13,21,1,2]);
+  r(cloth,[8,31,24,9],[4,35,31,5],[12,29,4,4],[24,29,5,3]);
+  r(dark,[12,32,3,8],[15,34,11,6],[26,31,2,9]);r(gold,[12,30,4,2],[15,32,4,2],[19,34,4,3],[23,32,3,2],[26,30,3,2]);
+  r(light,[20,34,2,2],[6,34,4,1],[29,32,2,1]);
+  if(p.job==='矿工'||p.job==='工匠'){r('#51536a',[10,8,19,6],[13,5,12,5]);r(gold,[8,12,23,2],[21,7,5,6]);r(light,[22,8,3,3])}
+  if(['神学家','抄书人','史学家'].includes(p.job)){r(cloth,[9,8,20,5],[12,5,14,6],[16,3,7,3]);r(gold,[10,12,19,1],[20,6,2,4])}
+  return '<img class="bust" alt="像素立绘" src="'+cv.toDataURL()+'">'
+}
+const citizen=id=>S.people.find(x=>x.id===id);
+function soulCard(p){
+  let html=p.watched?`<div class="soul">${portrait(p)}<span>${p.awareWatch?'感知到神明':'隐秘注视'} · ${p.shield>S.day?'护盾至第'+p.shield+'日':'生平存录'}<br>${esc(p.plan||p.job)}</span></div>`:'';
+  if(p.epitaph||p.familyText||p.mined)html+='<p class="bio">'+esc(p.epitaph||p.familyText)+(p.mined?' · 采矿 '+p.mined+' 次':'')+'</p>';
+  if(p.alive&&p.age>=18){
+    html+=`<button class="mini-btn gold" data-act="idea" data-id="${p.id}">扭曲 · 种下念头</button>`;
+    for(const i of p.ideas)html+=`<p class="bio">${i.kind} · ${esc(citizen(i.target)?.name)} · ${esc(i.words)}<br>${i.remaining?'还会触发 '+i.remaining+' 次':'已经发生'} <button class="mini-btn" data-act="forget" data-idea="${i.id}" data-id="${p.id}">停止暗示</button></p>`
+  }
+  return html
+}
+function chooseWatch(id){
+  pauseWorld();
+  panel('注视 '+citizen(id).name,choices([[id,'悄悄注视','不让对方知道你的存在。'],[id,'让对方察觉','这次注视将留在记忆里。']],'observe'));
+  document.querySelectorAll('[data-act="observe"]')[1].dataset.aware='1'
+}
+let lastLetter=0;
+function checkLetters(){
+  const e=S.danger[0];
+  if(e){
+    if(modalKind==='danger'&&$('#crisis')?.dataset.id===String(e.id))return;
+    ++route;hideCtx();
+    openModal(`<div class="earth" id="crisis" data-id="${e.id}"><div class="modal-kicker">第 ${e.day} 日 · 时间静止</div><h2>${esc(citizen(e.pid).name)} 命悬一线</h2>
+    <p>若不出手，命运将是「${esc(e.cause)}」。</p>${choices([[1,'降下护盾','至少守护五日，直到当前灾害过去。时间保持暂停。'],[0,'让命运继续','接受这次死亡。']],'rescue')}</div>`,{kind:'danger'});
+    return
+  }
+  if(modalKind==='danger')closeModal();
+  const l=S.letters.at(-1);
+  if(l&&l.id>lastLetter&&!S.visit){
+    lastLetter=l.id;
+    toast(citizen(l.pid)?.name+' · '+l.text+'（查看来信）')
+  }
+}
+async function story(op,b,done){
+  try{const res=await post('story',{op,...b});closeModal();applyState(res);if(!res.danger.length&&done)done()}catch{}
+}
+Object.assign(ACTIONS,{
+  rescue(el){story('rescue',{id:S.danger[0].id,save:!!+el.dataset.id},()=>toast('已暂停，选择倍率继续。'))},
+  async observe(el){
+    const id=el.dataset.id;
+    try{const res=await post('watch',{id,aware:!!el.dataset.aware});closeModal();applyState(res);selectPerson(id)}catch{}
+  },
+  letters(){
+    pauseWorld();
+    panel('凡间来信',S.letters.slice().reverse().map(e=>`<div class="them"><small>第 ${e.day} 日 · ${e.kind} · ${esc(citizen(e.pid)?.name)}</small>${esc(e.text)}<br>
+    ${e.kind==='荐'?'<button class="mini-btn gold" data-act="watch" data-id="'+e.pid+'">注视此人</button>':''}
+    ${e.kind==='异心'?'<button class="mini-btn gold" data-act="guide" data-id="'+e.id+'" data-punish="1">警告并收回神赐</button>':''}
+    ${e.kind==='问'?'<input maxlength="160" id="answer'+e.id+'" placeholder="你可以给出指引，也可以沉默"><button class="mini-btn gold" data-act="guide" data-id="'+e.id+'" data-answer="1">答复</button>':''}
+    <button class="mini-btn" data-act="guide" data-id="${e.id}">${e.kind==='异心'?'宽恕':e.kind==='问'?'沉默':'收起'}</button></div>`).join('')||'暂时没有来信。')
+  },
+  guide(el){const d=el.dataset;story('guide',{id:+d.id,punish:!!d.punish,answer:d.answer?$('#answer'+d.id).value:''},ACTIONS.letters)},
+  idea(el){
+    pauseWorld();const id=el.dataset.id;
+    panel('给 '+citizen(id).name+' 种下念头',`<p>只改变感受。如何回应，由两人自己决定。</p>
+    <select id="trigger"><option>相遇</option><option>记忆</option><option>疏离</option></select>
+    <select id="other">${S.people.filter(p=>p.id!==id&&p.alive&&p.age>=18).map(p=>'<option value="'+p.id+'">'+esc(p.name)+'</option>').join('')}</select>
+    <p>相遇和疏离在走近时触发，记忆立即写入。文字会成为人物的内心独白。</p>
+    <input id="words" maxlength="120" placeholder="例如，忽然觉得他笑起来很好看。">
+    <p><label><input type="checkbox" id="strong">强烈</label>　<label><input type="checkbox" id="repeat">反复四次</label>　<label><input type="checkbox" id="sense">察觉异常</label></p>
+    <button class="primary-btn" data-act="plant" data-id="${id}">种下念头 · ${S.mode==='free'?'无限':'信仰 8'}</button>`)
+  },
+  plant(el){story('suggest',{id:el.dataset.id,target:$('#other').value,kind:$('#trigger').value,words:$('#words').value,repeat:$('#repeat').checked,aware:$('#sense').checked,strong:$('#strong').checked})},
+  forget(el){story('forget',{id:el.dataset.id,idea:+el.dataset.idea})}
+})
+
+let buildPos=null;
+function townMenu(pos=null){
+  pauseWorld(); buildPos=pos;
+  const t=S.town;
+  panel(pos?'选址 · '+pos.join('，'):'河湾营建',`<p>木材 ${t.wood}　石料 ${t.stone}　铁 ${t.iron}　矿脉 ${t.mine.join('，')}</p>
+  <p>居民会自行开工。也可指定项目，或立即赐下耐久更高的奇观。${pos?'':'在地图上点空地或水面可以选址。'}</p>
+  ${t.sites.map(a=>`<button class="mini-btn" data-act="site" data-id="${a.id}">${a.wonder?'✦ ':''}${a.kind} · ${a.status}</button>`).join(' ')}
+  ${Object.entries(t.cost).map(([k,c])=>`<div class="them"><b>${k}</b>　${t.effect[k]}<br>
+  <button class="mini-btn" data-act="build" data-id="${k}">备料 · 木 ${c[0]} 石 ${c[1]} 铁 ${c[2]}</button>
+  <button class="mini-btn gold" data-act="wonder" data-id="${k}">奇观 · ${S.mode==='free'?'无限':'信仰 '+c[3]}</button></div>`).join('')}`)
+}
+function openSite(a){
+  pauseWorld();
+  const k=a.kind,reading=a.hp&&['教堂','图书馆'].includes(k);
+  panel((a.wonder?'奇观 · ':'')+k,`<p>${a.status} · 耐久 ${a.hp} · ${S.town.effect[k]}</p>`+
+    (reading?'<canvas id="room" width="180" height="66"></canvas>'+ (choices(S.town.books.map((b,i)=>[i,b.title,b.author+' 著',b.kind]).filter(b=>b[3]===k).reverse(),'book')||'尚无人动笔。'):''));
+  if(!reading)return;
+  const g=$('#room').getContext('2d');
+  const rect=(x,y,w,h,c)=>{g.fillStyle=c;g.fillRect(x,y,w,h)};
+  rect(0,0,180,66,'#292130');
+  for(let j=0;j<6;j++)for(let i=0;i<13;i++)rect(i*15-7*(j%2),j*6,14,5,'#504050');
+  for(let j=0;j<6;j++)rect(0,36+j*5,180,4,j%2?'#67423b':'#724c40');
+  rect(73,36,34,30,'#a34539');rect(75,36,30,30,'#762d38');
+  for(const x of [33,84,135]){
+    rect(x,6,12,21,'#382c32');rect(x+2,4,8,20,'#f1b563');rect(x+1,8,10,16,'#ffda8b');rect(x+5,4,2,21,'#75483c');rect(x,13,12,2,'#75483c')
+  }
+  for(const x of [5,112]){
+    if(k==='图书馆')for(let y=12;y<40;y+=9){
+      rect(x,y,63,10,'#32252a');rect(x,y+8,63,2,'#b77948');
+      for(let i=2;i<62;i+=3)rect(x+i,y+1+i%3,2,7-i%3,['#6f9394','#d79846','#934835','#8b6943'][(i+y)%4])
+    }
+    for(let y=k==='教堂'?37:48;y<65;y+=11){
+      rect(x,y,62,7,'#3d2427');rect(x,y,62,2,'#cf8c52');rect(x+2,y+2,58,3,'#925437')
+    }
+  }
+  rect(80,31,20,8,'#af6741');rect(84,29,12,3,'#fff0c2');
+  for(const x of [77,102]){rect(x,27,1,7,'#eee5cf');rect(x,24,1,3,'#ffbf46')}
+}
+Object.assign(ACTIONS,{
+  town(){townMenu()},ctxTown(){const c=ctxInfo;hideCtx();townMenu([c.x,c.y])},
+  build(el){story('build',{kind:el.dataset.id,pos:buildPos},()=>townMenu())},
+  wonder(el){story('build',{kind:el.dataset.id,pos:buildPos,wonder:true},()=>openSite(S.town.sites.at(-1)))},
+  site(el){openSite(S.town.sites.find(a=>a.id===+el.dataset.id))},
+  book(el){const b=S.town.books[+el.dataset.id];panel(b.title,`<article class="page">${esc(b.text)}</article><button class="mini-btn" data-id="${el.dataset.id}" data-act="saveBook">抄录为 TXT</button>`,b.author+' 著 · '+b.kind)},
+  saveBook(el){const b=S.town.books[+el.dataset.id],a=document.createElement('a');a.href=URL.createObjectURL(new Blob([b.title+'　'+b.author+'\n\n'+b.text],{type:'text/plain;charset=utf-8'}));a.download=b.title+'.txt';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}
+});
+let atlasImage,atlasMap;
+function atlas(g,tiles){
+  if(atlasMap!==tiles){
+    atlasMap=tiles;atlasImage=document.createElement('canvas');atlasImage.width=MW;atlasImage.height=MH;
+    const a=atlasImage.getContext('2d'),im=a.createImageData(MW,MH);
+    const colors=[0x95be61,0x419cc7,0xe4cb8e,0x368552,0xeec576,0xc3ae4c,0x984836,0xfbd67a,0x858799,0x777586,0xbd824a];
+    for(let y=0;y<MH;y++)for(let x=0;x<MW;x++){
+      const c=colors[tiles[y][x]],i=(y*MW+x)*4,v=(x*37+y*53+x*y)%19-9;
+      im.data[i]=(c>>16)+v;im.data[i+1]=(c>>8&255)+v;im.data[i+2]=(c&255)+v;im.data[i+3]=255
+    }
+    a.putImageData(im,0,0)
+  }
+  g.imageSmoothingEnabled=false;g.drawImage(atlasImage,0,0,MW*T,MH*T);
+  g.fillStyle='#8e3b33';for(const a of S.town.sites)g.fillRect(a.x*T,a.y*T,T,T);
+  g.font='bold '+15/cam.z+'px serif';g.fillStyle='#26352a';g.fillText('◆ 河湾',21*T,12*T)
+}
+function drawVillage(g){
+  const r=(x,y,w,h,c)=>{g.fillStyle=c;g.fillRect(x,y,w,h)};
+  const [mx,my]=S.town.mine;
+  g.save();g.translate(mx*T,my*T);
+  for(let i=0;i<6;i++){let x=i*4,y=12+(i-3)**2;r(x,y,9,10,'#4a4350');r(x,y,7,6,'#93939a');r(x+2,y+1,3,2,'#e3ad69')}
+  g.restore();
+  for(const a of S.town.sites){
+    if(a.kind==='木桥'&&a.hp){
+      for(const [i,j] of a.cells){
+        for(let x=0;x<T;x+=8){r(i*T+x,j*T+4,8,24,'#633f30');r(i*T+x,j*T+5,7,20,'#cb925b')}
+        for(const y of [2,24]){r(i*T,j*T+y,T,3,'#754832');r(i*T+2,j*T+y-4,4,8,'#4f3027')}
+      }
+      continue
+    }
+    const x=a.x*T,y=a.y*T;
+    r(x-4,y+18,43,13,'#3b34294a');
+    if(!a.hp){for(let i=0;i<3;i++)r(x+4+i*11,y,3,28,'#715036');r(x,y+9,32,3,'#cca471');continue}
+    const holy=a.kind==='教堂',book=a.kind==='图书馆';
+    const roof=holy?'#50648a':book?'#36766a':a.kind==='工坊'?'#64556b':'#aa5039';
+    r(x-2,y,36,28,'#54342c');r(x,y+3,32,22,'#deb577');r(x+21,y-17,6,19,'#6a4943');
+    if(holy){r(x+10,y-32,12,27,'#ecd597');r(x+13,y-26,6,9,'#67473b');r(x+8,y-35,16,4,roof);r(x+13,y-41,6,7,roof)}
+    for(let j=0;j<7;j++){
+      r(x+3*j-5,y+3-3*j,42-j*6,4,'#513237');r(x+3*j-4,y+2-3*j,40-j*6,3,roof);
+      for(let u=j%2;u<5-j*.75;u++)r(x+3*j-4+u*7,y+2-3*j,3,1,'#f1be794d')
+    }
+    for(const u of [2,23]){r(x+u,y+10,7,10,'#553632');r(x+u+1,y+11,5,6,'#ffdc73');r(x+u+3,y+10,1,8,'#784634')}
+    r(x+11,y+12,10,15,'#5c3a31');r(x+12,y+14,7,12,'#875039');r(x+17,y+19,2,2,'#efd28a');
+    if(a.wonder){g.fillStyle='#ffe189';g.font='bold 17px serif';g.fillText('✦',x+24,y-18)}
+  }
+}

@@ -59,7 +59,7 @@ SHAPE_DESC = {
 PLACES = ['营地旁', '河边', '林边']
 
 PRAYER_KINDS = ['food', 'love', 'family', 'sick', 'grief', 'conflict', 'faith', 'peace']
-PRAYER_LABEL = {
+PRAYER_LABEL = {'thanks':'感恩',
     'food': '求食', 'love': '求缘', 'family': '为家人', 'sick': '求愈',
     'grief': '思念', 'conflict': '索还本心', 'faith': '问道', 'peace': '平安',
 }
@@ -183,13 +183,13 @@ def display_age(w, p):
 
 
 def tile_at(w, x, y):
-    if 0 <= x < W and 0 <= y < H:
+    if 0 <= x < w['map']['w'] and 0 <= y < w['map']['h']:
         return _tiles(w)[y][x]
     return TILE['water']
 
 
 def walkable(w, x, y):
-    return 0 <= x < W and 0 <= y < H and _tiles(w)[y][x] not in BLOCKED
+    return 0 <= x < w['map']['w'] and 0 <= y < w['map']['h'] and _tiles(w)[y][x] not in BLOCKED
 
 
 def is_sick(w, p):
@@ -202,6 +202,9 @@ def _nid(w):
 
 
 def add_notice(w, kind, text, pid=None):
+    if pid and kind in ('tech','faith','history'):
+        import souls
+        souls.recommend(w,by_id(w,pid),kind,text)
     w['notices'].append({'id': _nid(w), 'day': w['day'], 'kind': kind, 'text': text, 'pid': pid})
     if kind in ('world','hardship','birth','death','tech','disaster','miracle','history','faith','vocation','awaken'):
         w.setdefault('archive',[]).append(w['notices'][-1])
@@ -282,6 +285,11 @@ def migrate_names(w):
 
 
 def upgrade(w):
+    import souls
+    for child in w['people']:
+        if len(child.get('parents',[]))==2:
+            a,b=[by_id(w,i) for i in child['parents']]
+            if a and b and a['alive'] and b['alive'] and a['partner']!=b['id']:souls.record_split(a,b)
     """兼容旧存档：补齐新增字段。"""
     if w['map']['w'] < W:
         larger,_ = make_map(w['seed'])
@@ -289,7 +297,7 @@ def upgrade(w):
             larger['tiles'][y][:len(row)] = row
         w['map'] = larger
         refresh_forage(w)
-    if w.get('saveVersion')!=51:migrate_names(w)
+    if w.get('saveVersion') not in (51,60):migrate_names(w)
     w.setdefault('weather', {})
     for k in ('rain_until', 'flood_until', 'drought_until', 'plague_until'):
         w['weather'].setdefault(k, 0)
@@ -390,6 +398,8 @@ def _daily_rng(w):
 
 
 def advance_day(w):
+    if w.get('danger'):return
+    import souls, town
     w['day'] += 1
     d = w['day']
     rnd = _daily_rng(w)
@@ -449,6 +459,7 @@ def advance_day(w):
                     p['state'] = 'idle'
                     p['tx'] = p['ty'] = None
                     p['task'] = None
+                if pr.get('kind')=='thanks':continue
                 p['faith'] = max(0.0, p['faith'] - 6)
                 add_memory(p, d, '我跪了很久，没有人回答。')
         else:
@@ -469,6 +480,7 @@ def advance_day(w):
     busy=encounters.play(w,d,rnd)
     import land
     land.step(w,d,busy)
+    town.step(w,d,busy)
     # 3. 行动与移动
     for p in alive_people(w):
         if p['id'] not in busy and p['id'] != (w.get('visit') or {}).get('id'):
@@ -499,7 +511,7 @@ def advance_day(w):
         if age >= p['lifespan'] and rnd.random() < min(0.6, 0.04 + (age - p['lifespan']) * 0.015):
             kill(w, p, d, '寿终正寝', rnd)
             continue
-        acc = 0.0003 * (0.25 if has_med else 1.0) * (0.6 if care_med else 1.0)
+        acc = (0.00006 if p['watched'] else 0.0003) * (0.25 if has_med else 1.0) * (0.6 if care_med else 1.0)
         # 日常互动次数不应改变同一人物在同一日的意外抽签。
         if random.Random(f"{w['seed']}:{d}:{p['id']}:accident").random() < acc:
             kill(w, p, d, '意外离世', rnd)
@@ -534,6 +546,7 @@ def advance_day(w):
     w['steam']['insight'] = round(w['steam']['insight'] + steam_rate(w), 2)
     check_inventions(w, d, rnd)
     development(w, d, rnd)
+    souls.daily(w,d)
 
     # 7.5 若求缘的对象已经真心爱上了祈祷者，这份祈祷自然应验
     for pr, owner in list(_open_prayer_records(w)):
@@ -575,7 +588,7 @@ def prayer_summary(w,p,pr):
     kind=pr.get('kind','peace')
     target=by_id(w,pr.get('about'))
     name=p['name']
-    wish={'food':'丰收','sick':'病愈','family':'家人衣食无忧','faith':'得到神的指引',
+    wish={'thanks':'感谢救命之恩','food':'丰收','sick':'病愈','family':'家人衣食无忧','faith':'得到神的指引',
           'peace':'平安','conflict':'找回本心','grief':'再见逝去的亲人','love':'两情相悦'}.get(kind,'平安')
     if kind=='love' and target:
         wish=f"让{target['name']}爱上{name}"
@@ -663,7 +676,7 @@ def start_prayer(w, p, d, rnd, kind=None, about=None):
                 kind = 'food'
             else:
                 kind = 'faith' if p['faith'] >= 55 else 'peace'
-    text = _prayer_text(w, p, d, rnd, kind, about)
+    text = '主啊，那天我以为再也看不到日出了。谢谢你把我留下。' if kind=='thanks' else _prayer_text(w, p, d, rnd, kind, about)
     pr = {'id': _nid(w), 'pid': p['id'], 'day': d, 'text': text, 'kind': kind, 'about': about,
           'answered': False, 'expired': False, 'answered_day': None}
     w['prayers'].append(pr)
@@ -693,6 +706,7 @@ def dismiss(w,p,pr):
     p['prayer']=None
     if p['state']=='pray':
         p.update(state='idle',task=None,tx=None,ty=None,busy_until=0)
+    if pr.get('kind')=='thanks':return
     p['faith']=max(0,p['faith']-6)
     p['mood']='失落'
     line='祈求「'+pr['text']+'」之后，'+('也许神在等我自己想办法。' if p['faith']>=50 else '我只听见风吹过树梢。')
@@ -818,13 +832,13 @@ def move_toward(w, p, rnd):
     if abs(dx) > 0.06:
         s = min(step, abs(dx))
         nx = p['x'] + (s if dx > 0 else -s)
-        if 0 <= nx < W and (walkable(w, int(round(nx)), int(round(p['y']))) or int(round(nx)) == tx):
+        if 0 <= nx < w['map']['w'] and (walkable(w, int(round(nx)), int(round(p['y']))) or int(round(nx)) == tx):
             p['x'] = round(nx, 2)
             moved = True
     if abs(dy) > 0.06:
         s = min(step, abs(dy))
         ny = p['y'] + (s if dy > 0 else -s)
-        if 0 <= ny < H and (walkable(w, int(round(p['x'])), int(round(ny))) or int(round(ny)) == ty):
+        if 0 <= ny < w['map']['h'] and (walkable(w, int(round(p['x'])), int(round(ny))) or int(round(ny)) == ty):
             p['y'] = round(ny, 2)
             moved = True
     if not moved:
@@ -1042,7 +1056,7 @@ def social_day(w, d, rnd):
             continue
         if age_years(w, p) > 45 or age_years(w, q) > 45:
             continue
-        if len(alive) >= max(16, int(w['stockpile']//10)):
+        if len(alive) >= max(16, int(w['stockpile']//10))+sum(8 if a['wonder'] else 4 for a in w.get('town',{}).get('sites',[]) if a['kind']=='民居' and a['hp']):
             continue
         if d % YEAR_DAYS == 0 and rnd.random() < 0.42:
             child = spawn_child(w, p, q, d, rnd)
@@ -1088,7 +1102,14 @@ def boy_girl(sex):
     return '儿子' if sex == 'm' else '女儿'
 
 
-def kill(w, p, d, cause, rnd=None):
+def kill(w, p, d, cause, rnd=None,confirmed=False):
+    import souls
+    if not p['alive'] or (not confirmed and souls.danger(w,p,cause)):return
+    w['letters']=[e for e in w.get('letters',[]) if e['pid']!=p['id']]
+    if (w.get('visit') or {}).get('id')==p['id']:
+        w['visit']=None
+        w['speed']=0
+    p['epitaph']=f"{p['name']}，{p['job']}，终年{display_age(w,p)}岁。"+(p.get('decision') or p.get('plan') or (p['memory'][-1]['text'] if p['memory'] else '曾在河湾生活。'))
     p['alive'] = False
     p['died_day'] = d
     p['cause'] = cause
@@ -1107,7 +1128,7 @@ def kill(w, p, d, cause, rnd=None):
         for dy in range(-r, r + 1):
             for dx in range(-r, r + 1):
                 x, y = gx + dx, gy + dy
-                if 0 <= x < W and 0 <= y < H and _tiles(w)[y][x] in (TILE['grass'], TILE['sand'], TILE['camp'], TILE['field']):
+                if 0 <= x < w['map']['w'] and 0 <= y < w['map']['h'] and _tiles(w)[y][x] in (TILE['grass'], TILE['sand'], TILE['camp'], TILE['field']):
                     if not any(q.get('grave') == [x, y] for q in w['people']):
                         _tiles(w)[y][x] = TILE['grave']
                         grave = [x, y]
@@ -1148,7 +1169,7 @@ def release_twist(w,a):
         if r:
             for key,amount in delta.items():
                 r[key]=min(100,max(0,r[key]-amount))
-    for k in ('choice','decision','avoid','echo','speech'):
+    for k in ('choice','decision','avoid','echo','speech','impression'):
         a.pop(k,None)
     a.update(conflict=False,destined=None,thought='',thought_pending='',mood='平静',twist_day=0)
     a['mindRev']=a.get('mindRev',0)+1
@@ -1170,6 +1191,7 @@ def apply_twist(w, a, b, layer, d):
     a['conflict']=False
     a.pop('avoid',None)
     a.pop('decision',None)
+    a.pop('impression',None)
     a['destined']=None
     old_partner = a.get('partner')
     before={pid:dict(r) for pid,r in a['rel'].items()}
@@ -1180,6 +1202,8 @@ def apply_twist(w, a, b, layer, d):
         old = by_id(w, old_partner)
         a['partner'] = None
         if old and old['partner'] == a['id']:
+            import souls
+            souls.record_split(a,old)
             old['partner'] = None
             ro = old['rel'].setdefault(a['id'], {'love': 0.0, 'trust': 0.0, 'hate': 0.0})
             ro['love'] = max(12.0, ro['love'] - 50.0)
@@ -1354,14 +1378,16 @@ def do_disaster(w, kind, d, rnd=None):
     rnd = rnd or _daily_rng(w)
     alive = alive_people(w)
     if kind == '洪水':
+        import town
+        town.damage(w)
         w['weather']['flood_until'] = d + 12
         w['stockpile'] = round(w['stockpile'] * 0.45, 1)
         care = any('医术' in q['abilities'] or '静心' in q['abilities'] for q in alive)
         lost = []
         for q in alive[:]:
             if rnd.random() < (0.04 if not care else 0.015):
-                lost.append(q['name'])
                 kill(w, q, d, '被洪水卷走', rnd)
+                if not q['alive']:lost.append(q['name'])
         for q in alive_people(w):
             q['mood'] = '惊惶'
             add_memory(q, d, '大水漫过了河岸，浪头几乎舔到营地。')
@@ -1397,8 +1423,8 @@ def do_disaster(w, kind, d, rnd=None):
 def do_terraform(w, shape, tile, d):
     cx, cy = tile
     t = _tiles(w)
-    for y in range(max(0, cy - 1), min(H, cy + 2)):
-        for x in range(max(0, cx - 1), min(W, cx + 2)):
+    for y in range(max(0, cy - 1), min(w['map']['h'], cy + 2)):
+        for x in range(max(0, cx - 1), min(w['map']['w'], cx + 2)):
             if shape == '拔山':
                 t[y][x] = TILE['mountain']
             elif shape == '引水成湖':
@@ -1474,7 +1500,7 @@ def altar_spot(w, place):
             occupied.add(tuple(p['grave']))
 
     def free(x, y):
-        return 0 <= x < W and 0 <= y < H and t[y][x] == TILE['grass'] and (x, y) not in occupied
+        return 0 <= x < w['map']['w'] and 0 <= y < w['map']['h'] and t[y][x] == TILE['grass'] and (x, y) not in occupied
 
     cands = []
     for y in range(H):
@@ -1483,12 +1509,12 @@ def altar_spot(w, place):
                 continue
             dist = (x - cx) ** 2 + (y - cy) ** 2
             if place == '河边':
-                near_water = any(0 <= x + dx < W and 0 <= y + dy < H and t[y + dy][x + dx] in (TILE['water'], TILE['sand'])
+                near_water = any(0 <= x + dx < w['map']['w'] and 0 <= y + dy < w['map']['h'] and t[y + dy][x + dx] in (TILE['water'], TILE['sand'])
                                  for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)))
                 if near_water and abs(y - cy) <= 7 and x > 12:
                     cands.append((abs(y - cy) + abs(x - 14), (x, y)))
             elif place == '林边':
-                near_tree = any(0 <= x + dx < W and 0 <= y + dy < H and t[y + dy][x + dx] == TILE['tree']
+                near_tree = any(0 <= x + dx < w['map']['w'] and 0 <= y + dy < w['map']['h'] and t[y + dy][x + dx] == TILE['tree']
                                 for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)))
                 if near_tree and dist <= 160:
                     cands.append((dist, (x, y)))
@@ -1507,7 +1533,9 @@ def altar_spot(w, place):
 
 
 def tile_buildable(w, x, y):
-    if not (0 <= x < W and 0 <= y < H):
+    import town
+    if town.taken(w,x,y):return False
+    if not (0 <= x < w['map']['w'] and 0 <= y < w['map']['h']):
         return False
     t = tile_at(w, x, y)
     if t not in (TILE['grass'], TILE['sand'], TILE['camp'], TILE['field']):
@@ -1523,7 +1551,9 @@ def terraform_tile_ok(w, tile):
     if not (isinstance(tile, (list, tuple)) and len(tile) == 2 and all(type(v) is int for v in tile)):
         return False
     x, y = tile
-    if not (1 <= x < W - 1 and 1 <= y < H - 1):
+    import town
+    if town.taken(w,x,y,1):return False
+    if not (1 <= x < w['map']['w'] - 1 and 1 <= y < w['map']['h'] - 1):
         return False
     if abs(x - CAMP[0]) <= 1 and abs(y - CAMP[1]) <= 1:
         return False
@@ -1543,12 +1573,12 @@ def shape_spot(w, place):
                 continue
             dist = (x - cx) ** 2 + (y - cy) ** 2
             if place == '河边':
-                near_water = any(0 <= x + dx < W and 0 <= y + dy < H and t[y + dy][x + dx] in (TILE['water'], TILE['sand'])
+                near_water = any(0 <= x + dx < w['map']['w'] and 0 <= y + dy < w['map']['h'] and t[y + dy][x + dx] in (TILE['water'], TILE['sand'])
                                  for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)))
                 if near_water and x > 12:
                     cands.append((abs(y - cy) + abs(x - 14), (x, y)))
             elif place == '林边':
-                near_tree = any(0 <= x + dx < W and 0 <= y + dy < H and t[y + dy][x + dx] == TILE['tree']
+                near_tree = any(0 <= x + dx < w['map']['w'] and 0 <= y + dy < w['map']['h'] and t[y + dy][x + dx] == TILE['tree']
                                 for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)))
                 if near_tree and dist <= 140:
                     cands.append((dist, (x, y)))
@@ -1556,8 +1586,8 @@ def shape_spot(w, place):
                 if 9 <= dist <= 28:
                     cands.append((dist, (x, y)))
     if not cands:
-        for y in range(3, H - 3):
-            for x in range(3, W - 3):
+        for y in range(3, w['map']['h'] - 3):
+            for x in range(3, w['map']['w'] - 3):
                 if abs(x - cx) > 2 or abs(y - cy) > 2:
                     cands.append(((x - cx) ** 2 + (y - cy) ** 2, (x, y)))
     if not cands:
@@ -1622,7 +1652,7 @@ def river_bank_tile(w):
     cy = CAMP[1]
     for x in range(12, 20):
         for y in (cy, cy + 1, cy - 1):
-            if 0 <= y < H and t[y][x] in (TILE['grass'], TILE['sand']) and tile_at(w, x - 1, y) in (TILE['water'], TILE['sand']):
+            if 0 <= y < w['map']['h'] and t[y][x] in (TILE['grass'], TILE['sand']) and tile_at(w, x - 1, y) in (TILE['water'], TILE['sand']):
                 return [x, y]
     return [14, CAMP[1]]
 
@@ -1758,6 +1788,8 @@ def mood_of(w, p, d):
 
 
 def local_thought(w, p):
+    if p.get('impression') and w['day']-p.get('impressionDay',-99)<10:
+        return {'mood':'犹豫','thought':p['impression']}
     if p.get('echo') and w['day']-p['echo']['day']<8:
         return {'mood':p['echo']['mood'],'thought':p['echo']['line']}
     d = w['day']
@@ -1834,6 +1866,7 @@ def activity_text(w, p):
 
 
 def person_view(w, p):
+    import souls
     alive = p['alive']
     partner = by_id(w, p['partner']) if p.get('partner') else None
     rels = []
@@ -1869,6 +1902,7 @@ def person_view(w, p):
         'watched': p['watched'],
         'abilities': p.get('abilities', []),
         'abilitySrc': p.get('ability_src', {}),
+        'familyText':souls.family(w,p),'ideas':p.get('ideas',[]),'shield':p.get('shield',0),'plan':p.get('plan'),'awareWatch':p.get('awareWatch'),'epitaph':p.get('epitaph'),'mined':p.get('mined',0),
         'cuts':p.get('cuts',0),'speech':p.get('speech'), 'echo':p.get('echo'),
         'twists': twists, 'rel': rels,
         'memory': p['memory'][-8:],
@@ -1904,11 +1938,13 @@ def prayer_entries(w):
 
 
 def snapshot(w):
+    import town
     weather = w.get('weather', {})
     steam = w.get('steam', {'insight': 0, 'inventions': []})
     inv_names = {x['key'] for x in steam.get('inventions', [])}
     next_spec = next((s for s in STEAM if s['key'] not in inv_names), None)
     return {
+        'town':town.view(w),'danger':w.get('danger',[]),'letters':w.get('letters',[]),
         'visit':w.get('visit'), 'origin':w.get('origin','create'), 'sleepers':[{'id':p['id'],'name':p['name']} for p in w.get('sleepers',[])],
         'day': w['day'], 'year': 1 + (w['day'] - 1) // YEAR_DAYS,
         'dayOfYear': 1 + (w['day'] - 1) % YEAR_DAYS,

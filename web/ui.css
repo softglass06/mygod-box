@@ -365,7 +365,6 @@ textarea.text-input{resize:vertical;min-height:74px;line-height:1.6}
 #orb{width:min(680px,96%);height:clamp(150px,30vh,345px);margin:-3vh 0 -1vh;pointer-events:none}
 .entry-inner:has(#orb){padding:3vh 24px}
 .entry-inner:has(#orb) .entry-question{margin:2vh 0;font-size:clamp(20px,3.3vh,30px)}
-#luna{position:absolute;right:3px;top:0;width:200px;height:142px;pointer-events:none;filter:drop-shadow(0 1px 8px #102039)}
 .wishRow{display:flex;align-items:center;gap:10px;margin-bottom:10px}
 .wishRow .prayer-list-item{flex:1;margin:0}
 .wishX{flex:none;color:#ffdfab;font:21px/1 sans-serif;border:1px solid #92754c;border-radius:50%;background:#29251e;cursor:pointer;width:29px;height:29px;margin-left:6px;pointer-events:auto}
@@ -380,3 +379,16 @@ textarea.text-input{resize:vertical;min-height:74px;line-height:1.6}
 
 
 .wishGoal{color:#f4cf89;font-weight:500}.notice.kind-prayer{flex-wrap:wrap}.notice .wishGoal{font-size:13px}
+
+.bust,#room{image-rendering:pixelated;border:1px solid #b89155;border-radius:5px}
+.bust{width:92px;height:92px}
+.soul{display:flex;align-items:center;gap:12px;color:var(--gold);margin:10px 0;font:14px/1.9 var(--serif)}
+#room{display:block;width:100%;margin-bottom:14px}
+.page{padding:28px;background:#f2e1bc;color:#3e2a20;white-space:pre-line;line-height:2;font-family:var(--serif);margin-bottom:12px}
+.profile{display:flex;align-items:center;gap:6px;margin:6px auto;font-size:13px}
+.profile input,.profile select,.setup select{background:#141922;color:#ede0c2;border:1px solid #ffffff38;border-radius:5px;padding:7px;min-width:0}
+.profile input{width:12%}
+#profiles[hidden]{display:none}
+#hud .hud-right{gap:5px;flex-wrap:wrap;justify-content:flex-end}
+#hud .hud-btn{white-space:nowrap;padding:6px 8px}
+@media(max-width:1440px){#hud .brand{font-size:14px;letter-spacing:0}#hud .date{font-size:11px}#hud .food-chip{display:none}}
