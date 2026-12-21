@@ -509,7 +509,9 @@ def advance_day(w):
                     start_prayer(w, p, d, rnd)
 
     import encounters
-    busy=encounters.play(w,d,rnd)
+    import defense
+    busy=defense.mobilize(w,d)
+    if not busy:busy=encounters.play(w,d,rnd)
     import land
     busy.update(p['id'] for p in alive_people(w) if p.get('madUntil',0)>d)
     if not s or w['stockpile']>len(alive)*3:
@@ -1187,6 +1189,7 @@ def kill(w, p, d, cause, rnd=None,confirmed=False):
         w['speed']=0
     p['epitaph']=f"{p['name']}，{p['job']}，终年{display_age(w,p)}岁。"+(p.get('decision') or p.get('plan') or (p['memory'][-1]['text'] if p['memory'] else '曾在河湾生活。'))
     import wild
+    if p.get('beastKiller') or '反杀' in cause:add_fx(w,'击杀',tile=[p['x'],p['y']],life=10)
     wild.death(w,p)
     p.pop('slayer',None)
     p.pop('beastKiller',None)
@@ -1925,6 +1928,7 @@ def local_thought(w, p):
 # 对外快照
 # ----------------------------------------------------------------------------
 def activity_text(w, p):
+    if p.get('duty') and p['alive']:return p['duty']
     if (w.get('logging') or {}).get('pid')==p['id']:
         return '正在砍树' if 'swing' in w['logging'] else '去林边伐木'
     st = p['state']
@@ -1985,7 +1989,7 @@ def person_view(w, p, index=None):
         'isChild': age_years(w, p) < 16,
         'traits': p['traits'], 'job': p.get('job', ''), 'mood': p['mood'],
         'hunger': round(p['hunger'], 0), 'faith': round(p['faith'], 0),
-        'state': p['state'], 'activity': activity_text(w, p),
+        'state': p['state'], 'activity': activity_text(w, p),'militia':p.get('militia'),'duty':p.get('duty'),'defeats':p.get('defeats',0),
         'partner': p['partner'] if partner and partner['alive'] else None,
         'partnerName': partner['name'] if partner and partner['alive'] else None,
         'watched': p['watched'],

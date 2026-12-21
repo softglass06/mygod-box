@@ -129,9 +129,12 @@ def step(w,d,busy):
             if cell:
                 restore(w,m,[cell])
                 W.add_notice(w,'world','日晒雨淋，「'+m['kind']+'」的边缘消退了一格。')
+    if w.get('wild',{}).get('defending'):return
     forests={tuple(c[:2]):m for m in marks if m.get('policy') for c in m['cells']}
     job=w.get('logging')
-    if not job and d%10==0 and w['stockpile']>=12:
+    rebuilding=d<w.get('wild',{}).get('rebuildUntil',0) and any(
+        site['status']=='待料' for site in w.get('town',{}).get('sites',[]))
+    if not job and d%(5 if rebuilding else 10)==0 and w['stockpile']>=12:
         workers=[p for p in W.alive_people(w) if W.age_years(w,p)>=16 and p['id'] not in busy
                  and p['id']!=(w.get('visit') or {}).get('id') and not W.is_sick(w,p)
                  and p['job'] not in ('神学家','史学家','草医','工匠') and p['state']!='pray']

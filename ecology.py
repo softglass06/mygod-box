@@ -238,6 +238,9 @@ def ecology(w,d,r):
             if r.random()<(.3+.3*z['bows']+.1*rank(z,target,'土')) and (not attacker.get('flying') or z['bows']):
                 note(w,'村民合力击退了围攻的兽群。',target)
             else:
+                import defense
+                target=defense.protect(w,target)
+                W.add_fx(w,'扑击',tile=[target['x'],target['y']],life=9)
                 target['beastKiller']=attacker['id']
                 W.kill(w,target,d,'在兽群的围攻中遇难',r)
                 if not any(e['pid']==target['id'] for e in w.get('danger',[])):target.pop('beastKiller',None)

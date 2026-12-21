@@ -158,7 +158,7 @@ function applyState(s, opts = {}) {
     return;
   }
   if (!wasStarted || entryOpen) {
-    lastLetter=0;shownEvents.clear();$('#omens').replaceChildren();
+    lastLetter=0;shownEvents.clear();chatter.clear();spoken.clear();battleStart.clear();$('#omens').replaceChildren();
     entryOpen = false;
     closeModal();
     $('#entry').hidden = true;
@@ -394,7 +394,7 @@ function updateHint() {
     el.textContent = `选择要让${p ? p.name : 'TA'}爱上的人 · 点地图上的小人，或右侧关系列表 · Esc 取消`;
     el.style.color = '#f0b7c4';
   } else {
-    el.textContent = ''+(S.speed?'滚轮缩放 · 拖动巡游 · 点击小人查看 · 点击空地施为':'已暂停 · 点击顶部 1×、3× 或 10× 继续')+'';
+    el.textContent = ''+(S.speed?'滚轮缩放 · 拖动巡游 · 点击小人查看 · 右键施为':'已暂停 · 点倍率继续 · 右键施为')+'';
     el.style.color = '';
   }
 }
@@ -488,6 +488,7 @@ function cardHtml(p) {
   const alive = p.alive;
   const job = p.job || '无业';
   const tags = elements(p.id).map(t=>'<span class="tag gold">'+t+'</span>');
+  if(p.militia)tags.push('<span class="tag gold">'+esc(p.militia)+' · 击杀 '+p.defeats+'</span>');
   if(p.beastLore?.length)tags.push('<span class="tag teal">兽族传授 · '+esc(p.beastLore.join('、'))+'</span>');
   if(p.meatDays>30)tags.push('<span class="tag sick">营养不良 · '+p.meatDays+' 日无肉</span>');
   if(p.mandate)tags.push('<span class="tag gold">代行 · '+esc(p.mandate)+'</span>');
@@ -1502,7 +1503,7 @@ function drawInventions(g, now) {
 function drawWeather(g, now) {
   const w = S.weather || {};
   if (S.day < (w.drought_until || 0)) {
-    g.fillStyle = 'rgba(214,150,60,.10)'; g.fillRect(0, 0, CW, CH);
+    g.fillStyle = 'rgba(214,150,60,.10)'; g.fillRect(0,0,MW*T,MH*T);
     for (let y = 0; y < MH; y++) {
       for (let x = 0; x < MW; x++) {
         if (S.map.tiles[y][x] === 5) {
@@ -1535,7 +1536,7 @@ function drawWeather(g, now) {
     }
   }
   if (S.day < (w.plague_until || 0)) {
-    g.fillStyle = 'rgba(130,170,110,.06)'; g.fillRect(0, 0, CW, CH);
+    g.fillStyle = 'rgba(130,170,110,.06)'; g.fillRect(0,0,MW*T,MH*T);
     for (let i = 0; i < 18; i++) {
       const x = (i * 173 + Math.sin(now / 3000 + i) * 40) % CW;
       const y = (i * 97 + ((now / 40) % CH)) % CH;
@@ -1569,6 +1570,31 @@ function drawStar(g, x, y, r, color) {
   g.closePath(); g.fill(); g.restore();
 }
 
+const battleStart=new Map();
+function drawBattle(g,now){
+  const active=(S.fx||[]).filter(f=>['箭','矛','挡护','击杀','扑击'].includes(f.kind)&&f.tile);
+  for(const id of battleStart.keys())if(!active.some(f=>f.id===id))battleStart.delete(id);
+  for(const f of active){
+    if(!battleStart.has(f.id))battleStart.set(f.id,now);
+    const elapsed=now-battleStart.get(f.id),shot=f.tile.length===4;
+    const t=elapsed/(shot?320:680);
+    if(t>1)continue;
+    const [x,y,tx,ty]=f.tile;
+    g.save();g.translate((x+.5)*T,(y+.4)*T);
+    if(shot){
+      const dx=(tx-x)*T,dy=(ty-y)*T,h=f.kind==='矛'?25:11;
+      g.translate(t*dx,t*dy-4*h*t*(1-t));g.rotate(Math.atan2(dy-4*h*(1-2*t),dx));
+      g.fillStyle='#f3c377';g.fillRect(f.kind==='矛'?-26:-17,-1,f.kind==='矛'?26:17,3);
+      g.fillStyle='#fff1c4';g.beginPath();g.moveTo(5,0);g.lineTo(-3,-4);g.lineTo(-3,4);g.fill()
+    }else{
+      g.globalAlpha=1-t;g.strokeStyle=f.kind==='挡护'?'#85ffde':'#ffbc69';g.lineWidth=3;
+      g.beginPath();g.arc(0,0,6+t*24,0,Math.PI*2);g.stroke();
+      for(let i=0;i<8;i++){g.rotate(Math.PI/4);g.fillStyle=g.strokeStyle;g.fillRect(10+t*32,-2,7,4)}
+      g.fillStyle='#fff2cb';g.font='bold 15px sans-serif';g.textAlign='center';g.fillText(f.kind,0,-22-t*20)
+    }
+    g.restore()
+  }
+}
 function drawFx(g, now) {
   for (const f of S.fx || []) {
     if (f.kind === 'twist' && f.a && f.b) {
@@ -1699,7 +1725,14 @@ function drawPerson(g, p, now) {
   if (female) { g.fillRect(-9, -30, 3, 7); g.fillRect(6, -30, 3, 7); }
   g.fillStyle = '#2a211d'; g.fillRect(-3, -29, 2, 2); g.fillRect(2, -29, 2, 2);
   g.fillStyle='#58382a';g.fillRect(-8,-14,16,2);g.fillStyle='#ffd189';g.fillRect(-2,-14,4,2);
-  if(['矿工','伐木工','木匠','工匠'].includes(p.job)){
+  if(p.duty?.startsWith('护送')){
+    g.fillStyle='#8fded5';g.fillRect(7,-20,10,11);g.fillRect(9,-9,6,3);
+    g.fillStyle='#345c61';g.fillRect(11,-19,2,10);g.fillRect(8,-16,8,2);
+  }else if(p.duty?.startsWith('投矛手')){
+    g.fillStyle='#ad7947';g.fillRect(11,-37,3,36);g.fillStyle='#ffe8b1';g.fillRect(10,-40,5,7);g.fillRect(12,-44,1,5)
+  }else if(p.duty?.startsWith('弓箭手')){
+    g.strokeStyle='#f6c476';g.lineWidth=2;g.beginPath();g.arc(6,-17,14,-1.3,1.3);g.closePath();g.stroke()
+  }else if(!p.duty&&['矿工','伐木工','木匠','工匠'].includes(p.job)){
     g.fillStyle='#704126';g.fillRect(11,-25,2,20);
     g.fillStyle='#bdd0d5';g.fillRect(7,-26,p.job==='矿工'?12:7,4);
     if(p.job==='矿工'){g.fillStyle='#7d7881';g.fillRect(-8,-37,16,6);g.fillStyle='#ffc965';g.fillRect(-2,-37,4,5)}
@@ -1764,7 +1797,10 @@ function drawWorld(now) {
   const scale=Math.round(cam.z*100)+'%';if($('#scale').textContent!==scale)$('#scale').textContent=scale;
   g.save();g.scale(cam.z,cam.z);g.translate(-cam.x,-cam.y);
   const tiles = S.map.tiles;
-  if(cam.z<=Math.max(.3,40/MW)+.001){atlas(g,tiles);g.restore();return;}
+  if(cam.z<=Math.max(.3,40/MW)+.001){
+    atlas(g,tiles);drawWeather(g,now);g.restore();finishLight(g,now);return;
+  }
+  g.fillStyle=C.grass;g.fillRect(cam.x,cam.y,CW/cam.z,CH/cam.z);
   for (let y = Math.floor(cam.y/T); y < Math.min(MH,(cam.y+CH/cam.z)/T); y++) {
     for (let x = Math.floor(cam.x/T); x < Math.min(MW,(cam.x+CW/cam.z)/T); x++) drawTile(g, x, y, tiles[y][x], now);
   }
@@ -1790,8 +1826,12 @@ function drawWorld(now) {
     if(S.visit && dist(p,selfPerson())>9) continue;
     drawPerson(g,S.visit?{...p,watched:false,prayer:null,twists:[]}:p,now);
   }
+  drawBattle(g,now);
   g.restore();
   drawSpeech(g,alive);
+  finishLight(g,now);
+}
+function finishLight(g,now){
   if (S.weather && S.day < S.weather.rain_until) drawRain(g, now);
   // 轻微的夜色暗角
   const vg = g.createRadialGradient(CW / 2, CH / 2, CH * 0.42, CW / 2, CH / 2, CW * 0.72);
@@ -1860,7 +1900,7 @@ function onCanvasClick(e) {
     if(forest)return showLand(forest.id);
     toast('自然林 · 居民可自行来此伐木');return;
   }
-  if ([0, 1, 2, 4, 5].includes(type)) showCtx(e, tx, ty);
+  hideCtx();
 }
 
 function showCtx(e, tx, ty) {
@@ -1879,6 +1919,7 @@ function showCtx(e, tx, ty) {
   };
   const menu = $('#ctxmenu');
   menu.innerHTML = `
+    <div class="edictRow"><button data-act="letters">神谕</button><button data-act="land">神迹</button></div>
     ${S.wild.stumps.some(([x,y])=>x===tx&&y===ty)?'<button class="ctx-btn" data-act="replant">请村民在树桩旁补种</button>':''}
     <button class="ctx-btn" data-act="ore">赐下矿脉<small>${S.mode==='free'?'免费':'信 10'}</small></button>
     <button class="ctx-btn" data-act="ctxTown">在此营建…</button><button class="ctx-btn" data-act="ctxAltar">在此建立祭坛<small>${cost('build_altar')}</small></button>
@@ -1890,6 +1931,8 @@ function showCtx(e, tx, ty) {
   menu.style.left = px + 'px';
   menu.style.top = py + 'px';
   menu.hidden = false;
+  menu.style.left=Math.max(4,Math.min(px,rect.width-menu.offsetWidth-5))+'px';
+  menu.style.top=Math.max(4,Math.min(py,rect.height-menu.offsetHeight-5))+'px';
 }
 function hideCtx() {
   const menu = $('#ctxmenu');
@@ -1905,16 +1948,10 @@ cv.addEventListener('mousemove', e => {
 });
 cv.addEventListener('mouseleave', () => { hoverId = null; });
 cv.addEventListener('contextmenu', e => {
-  if(S?.visit){e.preventDefault();return;}
-  if (!S || !S.started || $(`#ctxmenu`).hidden === false) return;
-  const pt = canvasPoint(e);
-  const tx = Math.floor(pt.x / T), ty = Math.floor(pt.y / T);
-  if (tx < 0 || tx >= MW || ty < 0 || ty >= MH) return;
-  const type = S.map.tiles[ty][tx];
-  if ([0, 2, 4, 5, 7].includes(type)) {
-    e.preventDefault();
-    showCtx(e, tx, ty);
-  }
+  e.preventDefault();
+  if(!S?.started||S.visit)return;
+  const pt=canvasPoint(e);
+  showCtx(e,Math.floor(pt.x/T),Math.floor(pt.y/T));
 });
 
 /* ------------------------------------------------------------------ 输入框 */
@@ -2092,6 +2129,18 @@ Object.assign(ACTIONS,{
   silent(){silence({all:!S.silent})},
   dismiss(el){silence({id:el.dataset.id})}
 });
+const chatter=new Map(), spoken=new Map();
+function speechLevel(p,s){
+  if(['护幼','迎敌','出征','求救'].includes(s.kind))return 0;
+  const key=s.kind+'|'+s.text, token=key+'|'+s.until;
+  if(spoken.get(p.id)?.token===token)return spoken.get(p.id).level;
+  const prev=chatter.get(key);
+  const level=prev&&S.day-prev.day<30?prev.count:0;
+  spoken.set(p.id,{token,level});
+  chatter.set(key,{day:S.day,count:level+1});
+  if(chatter.size>200)chatter.delete(chatter.keys().next().value);
+  return level
+}
 function drawSpeech(g,people){
   const boxes=[];
   g.save();
@@ -2102,14 +2151,19 @@ function drawSpeech(g,people){
     if(!s||s.until<S.day||(S.visit&&dist(selfPerson(),p)>6))continue;
     const q=pos[p.id]||p,cx=((q.x+.5)*T-cam.x)*cam.z,cy=(q.y*T-cam.y)*cam.z;
     if(cx<0||cx>CW||cy<0||cy>CH)continue;
-    const line=p.name+' · '+s.kind+'  '+s.text,w=g.measureText(line).width+28;
+    const repeat=speechLevel(p,s);
+    if(repeat>=2)continue;
+    const height=repeat?25:34;
+    g.font=(repeat?'12px':'bold 15px')+' "Microsoft YaHei",sans-serif';
+    const line=repeat?s.text:p.name+' · '+s.kind+'  '+s.text,w=Math.min(CW-10,g.measureText(line).width+24);
     const x=Math.max(4,Math.min(CW-w-4,cx-w/2));
     let y=Math.max(6,cy-60);
     while(boxes.some(b=>Math.abs(y-b.y)<42&&x<b.x+b.w&&x+w>b.x))y+=44;
+    if(y+height>CH)continue;
     boxes.push({x,y,w});
-    g.beginPath();g.roundRect(x,y,w,36,10);
+    g.beginPath();g.roundRect(x,y,w,height,9);
     g.fillStyle='#111722ef';g.fill();g.strokeStyle=s.kind==='争执'?'#ed927e':'#efce96';g.stroke();
-    g.fillStyle='#fff2d8';g.fillText(line,x+14,y+18);
+    g.fillStyle='#fff2d8';g.fillText(line,x+12,y+height/2,w-24);
   }
   g.restore();
 }
@@ -2138,7 +2192,7 @@ async function landAction(body){
   }catch{}
 }
 Object.assign(ACTIONS,{
-  land(){showLand()},
+  land(){hideCtx();showLand()},
   landPolicy(el){landAction({op:'policy',id:el.dataset.id,policy:el.dataset.policy})},
   restoreLand(el){landAction({op:'restore',id:el.dataset.id})},
   undoLand(){if(confirm('回到最近一次改地或天灾前？这会撤销该次施法后同日的其他变化。'))landAction({op:'undo'})},
@@ -2266,7 +2320,7 @@ Object.assign(ACTIONS,{
   },
   sendLetter(){sendDecree()},
   letters(){
-    pauseWorld();
+    hideCtx();pauseWorld();
     const form='<div class="composer"><input id="decreeInput" maxlength="200" placeholder="自由神谕 · 最多三道，以分号分开"><button id="decreeBtn" data-act="sendLetter">落言</button></div>';
     panel('降下神谕',form,'时间已暂停')
   },
@@ -2335,15 +2389,29 @@ Object.assign(ACTIONS,{
   book(el){const b=S.town.books[+el.dataset.id];panel(b.title,`<article class="page">${esc(b.text)}</article><button class="mini-btn" data-id="${el.dataset.id}" data-act="saveBook">抄录为 TXT</button>`,b.author+' 著 · '+b.kind)},
   saveBook(el){const b=S.town.books[+el.dataset.id],a=document.createElement('a');a.href=URL.createObjectURL(new Blob([b.title+'　'+b.author+'\n\n'+b.text],{type:'text/plain;charset=utf-8'}));a.download=b.title+'.txt';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}
 });
-let atlasImage,atlasMap;
+let atlasImage,atlasMap,atlasSeason;
+function terrainPalette(){
+  const sample=document.createElement('canvas');
+  sample.width=T*4;sample.height=T;
+  const pen=sample.getContext('2d',{willReadFrequently:true});
+  return Array.from({length:11},(_,type)=>{
+    pen.fillStyle=C.grass;pen.fillRect(0,0,T*4,T);
+    for(let x=0;x<4;x++)drawTile(pen,x,0,type,0);
+    const data=pen.getImageData(0,0,T*4,T).data;
+    const rgb=[0,0,0];
+    for(let n=0;n<data.length;n+=4)for(let k=0;k<3;k++)rgb[k]+=data[n+k];
+    return rgb.map(v=>Math.round(v*4/data.length))
+  })
+}
 function atlas(g,tiles){
-  if(atlasMap!==tiles){
+  if(atlasMap!==tiles||atlasSeason!==S.legacy?.season){
+    atlasSeason=S.legacy?.season;
     atlasMap=tiles;atlasImage=document.createElement('canvas');atlasImage.width=MW;atlasImage.height=MH;
     const a=atlasImage.getContext('2d'),im=a.createImageData(MW,MH);
-    const colors=[0x95be61,0x419cc7,0xe4cb8e,0x368552,0xeec576,0xc3ae4c,0x984836,0xfbd67a,0x858799,0x777586,0xbd824a];
+    const colors=terrainPalette();
     for(let y=0;y<MH;y++)for(let x=0;x<MW;x++){
       const c=colors[tiles[y][x]],i=(y*MW+x)*4,v=(x*37+y*53+x*y)%19-9;
-      im.data[i]=(c>>16)+v;im.data[i+1]=(c>>8&255)+v;im.data[i+2]=(c&255)+v;im.data[i+3]=255
+      im.data[i]=c[0]+v;im.data[i+1]=c[1]+v;im.data[i+2]=c[2]+v;im.data[i+3]=255
     }
     a.putImageData(im,0,0)
   }
@@ -2516,7 +2584,7 @@ Object.assign(ACTIONS,{
  const people=S.people.filter(p=>entries.some(([,v])=>p.id===v));
  const wild=entries.filter(([,v])=>z.animals.some(a=>a.id===v)).length;
  return '<p><b>'+k+' · 野外 '+wild+'/'+entries.length+'</b>　'+['生火 → 冶炼 → 火海','引水增粮','御风 → 疾行 → 飞行','岩甲 → 采矿筑山 → 点石成金','电能 → 短距闪现 → 长距闪现'][i]+'<br>'+people.map(p=>esc(p.name)+(p.alive?'':'（随葬）')+' × '+entries.filter(([,v])=>v===p.id).length).join('、')+'</p>'
- }).join('')+'<h3>兽群与村庄</h3><p>金 '+z.gold+' · '+(z.bows?'已制铁弩，可对空':'尚无铁弩，无法狩猎飞兽')+' · 围攻者 '+z.raiders.length+'</p><p>每人每十日需一份肉，超过三十日缺肉会减产，患病时死亡风险加倍。</p>'+(z.lesson?'<p>第 '+z.lesson.day+' 日的教训 · '+esc(z.lesson.text)+'</p>':'')+z.animals.filter(a=>a.strength>1).sort((a,b)=>b.strength-a.strength).slice(0,8).map(a=>'<div>'+esc(a.kind)+' · '+a.strength+' 份 · ('+a.x+', '+a.y+')</div>').join('')+z.log.slice(-12).reverse().map(([d,m])=>'<div>第 '+d+' 日　'+esc(m)+'</div>').join(''),'第 '+(z.trend[0]?.[0]||S.day)+' – '+S.day+' 日 · 各项独立刻度')
+ }).join('')+'<h3>兽群与村庄</h3><p>金 '+z.gold+' · '+(z.bows?'已制铁弩，可对空':'尚无铁弩，无法狩猎飞兽')+' · 木矛 '+(z.spears||0)+' · 围攻者 '+z.raiders.length+'</p><p>每人每十日需一份肉，超过三十日缺肉会减产，患病时死亡风险加倍。</p>'+(z.lesson?'<p>第 '+z.lesson.day+' 日的教训 · '+esc(z.lesson.text)+'</p>':'')+z.animals.filter(a=>a.strength>1).sort((a,b)=>b.strength-a.strength).slice(0,8).map(a=>'<div>'+esc(a.kind)+' · '+a.strength+' 份 · ('+a.x+', '+a.y+')</div>').join('')+z.log.slice(-12).reverse().map(([d,m])=>'<div>第 '+d+' 日　'+esc(m)+'</div>').join(''),'第 '+(z.trend[0]?.[0]||S.day)+' – '+S.day+' 日 · 各项独立刻度')
  },
  packs(){
    pauseWorld();

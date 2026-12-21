@@ -20,11 +20,11 @@ def shot(page, name):
     print('shot', name, flush=True)
 
 
-def click_map(page, tx, ty):
+def click_map(page, tx, ty, button='left'):
     box = page.locator('#map').bounding_box()
     x = box['x'] + box['width'] * (tx / 40)
     y = box['y'] + box['height'] * (ty / 24)
-    page.mouse.click(x, y)
+    page.mouse.click(x, y,button=button)
 
 
 def state_of(page):
@@ -116,6 +116,7 @@ def run(browser, url):
     assert '扭曲' in page.locator('#card').inner_text()
 
     # 神谕输入：让d爱上a → 追问层次 → 信仰不足被拦下
+    page.locator('#map').click(button='right',position={'x':60,'y':240})
     page.locator('[data-act="letters"]').click()
     page.locator('#decreeInput').fill('让d爱上a')
     page.locator('#decreeInput').press('Enter')
@@ -146,7 +147,7 @@ def run(browser, url):
     page.locator('#card [data-act="closeCard"]').click()
 
     # 点击空地点出地图菜单 → 建祭坛
-    click_map(page, 18.5, 10.5)
+    click_map(page, 18.5, 10.5,'right')
     page.wait_for_selector('#ctxmenu:not([hidden])')
     shot(page, '13-ctxmenu')
     page.locator('[data-act="ctxAltar"]').click()
@@ -155,7 +156,7 @@ def run(browser, url):
         page.locator('[data-act="flowCancel"]').last.click()
         page.wait_for_selector('#modalRoot .overlay', state='detached')
         time.sleep(0.5)
-        click_map(page, 18.5, 10.5)
+        click_map(page, 18.5, 10.5,'right')
         page.wait_for_selector('#ctxmenu:not([hidden])')
         page.locator('[data-act="ctxAltar"]').click()
         page.wait_for_selector('[data-act="confirmDecree"]')
@@ -172,6 +173,7 @@ def run(browser, url):
     assert st['faith'] >= 60, st['faith']
 
     # 天灾：降下天灾 → 追问哪一种 → 瘟疫 → 落言
+    page.locator('#map').click(button='right',position={'x':60,'y':240})
     page.locator('[data-act="letters"]').click()
     page.locator('#decreeInput').fill('降下天灾')
     page.locator('#decreeInput').press('Enter')
@@ -192,6 +194,7 @@ def run(browser, url):
 
     # 赐医术给一位染病者：治愈所有染病者
     healer = sick[0]
+    page.locator('#map').click(button='right',position={'x':60,'y':240})
     page.locator('[data-act="letters"]').click()
     page.locator('#decreeInput').fill('赐' + healer + '医术')
     page.locator('#decreeInput').press('Enter')
@@ -204,7 +207,7 @@ def run(browser, url):
     assert any(p['name'] == healer and '医术' in p['abilities'] for p in st['people'])
 
     # 地图菜单 → 改天换地 → 拔山 → 预览（3×3 高亮）→ 落言
-    click_map(page, 17.5, 9.5)
+    click_map(page, 17.5, 9.5,'right')
     page.wait_for_selector('#ctxmenu:not([hidden])')
     shot(page, '17-ctxmenu-full')
     page.locator('[data-act="ctxTerraform"]').click()
@@ -226,8 +229,15 @@ def run(browser, url):
     # 文明面板可在发明前后打开。随机世界可能一直没有发明。
     if not st['steam']['inventions']:
         st = advance_until(page, lambda s: len(s['steam']['inventions']) > 0, max_iter=30)
-        speed_click(page, 0)
-        time.sleep(0.25)
+        page.evaluate("post('speed',{value:0}).then(applyState)")
+        page.wait_for_timeout(300)
+        for _ in range(10):
+            if page.locator('[data-act=dismissEvent]').count():
+                page.locator('[data-act=dismissEvent]').click()
+            elif page.locator('[data-act=rescue]').count():
+                page.locator('[data-act=rescue]').first.click()
+            else:break
+            page.wait_for_timeout(200)
         shot(page, '21-steam-world')
     page.locator('[data-act=moreWorld]').click()
     page.locator('[data-act="civ"]').click()
@@ -252,6 +262,7 @@ def run(browser, url):
     page.locator('[data-act="closeModal"]').first.click()
 
     # 未识别神谕
+    page.locator('#map').click(button='right',position={'x':60,'y':240})
     page.locator('[data-act="letters"]').click()
     page.locator('#decreeInput').fill('让河水倒流')
     page.locator('#decreeInput').press('Enter')

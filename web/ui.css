@@ -448,3 +448,7 @@ textarea.text-input{resize:vertical;min-height:74px;line-height:1.6}
 .parallel section+section{border-color:#c69a61}
 .parallel section b{color:#f3dfbd}
 .parallel small{color:#b5a384}
+#ctxmenu{max-height:calc(100% - 10px);overflow-y:auto;box-sizing:border-box}
+.edictRow{display:flex;gap:6px;padding:3px 3px 7px;border-bottom:1px solid #b3975e55}
+.edictRow button{flex:1;padding:8px 0;background:#263a3a;color:#ffdc95;border:1px solid #9e885a66;cursor:pointer;border-radius:6px}
+.edictRow button:hover{background:#385755}

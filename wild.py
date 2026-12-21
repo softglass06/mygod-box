@@ -242,6 +242,7 @@ def step(w,d,busy):
     if a.get('species'):
         k=a['species']
         z['losses'][k]=z['losses'].get(k,0)+1
+    W.add_fx(w,'击杀',tile=[a['x'],a['y']],life=10)
     I.death(w,a)
     animals.remove(a)
     p=r.choice(party)

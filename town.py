@@ -111,6 +111,7 @@ def step(w,d,busy):
     import wild
     z=wild.init(w)
     t=data(w)
+    if z.get('defending'):return
     s=w.get('legacy')
     if d%45==0 and w.get('wood',0)>=3:
         missing=next((k for k in COST if not any(a['kind']==k for a in t['sites'])),None)
