@@ -42,13 +42,18 @@ def speed_click(page, v):
 
 
 def advance_until(page, cond, max_iter=400, speed=10):
-    """加速时间直到 cond(state) 成立；途中若因祈祷自动暂停，会重新点加速。"""
+    """加速时间直到 cond(state) 成立；途中略过大事并恢复加速。"""
     last = None
     for _ in range(max_iter):
         st = state_of(page)
         last = st
         if st.get('danger'):
             page.locator('[data-act=rescue]').first.click()
+            continue
+        event = page.locator('[data-act=dismissEvent]')
+        if event.count():
+            event.click()
+            page.wait_for_timeout(150)
             continue
         if cond(st):
             return st
@@ -123,18 +128,10 @@ def run(browser, url):
     page.locator('[data-act="flowCancel"]').last.click()
     page.wait_for_selector('#modalRoot .overlay', state='detached')
 
-    # 加速时间：第 9 日c会为暗恋祈祷，应自动暂停
-    speed_click(page, 10)
-    paused = False
-    for _ in range(80):
-        time.sleep(0.12)
-        st = state_of(page)
-        if st['speed'] == 0 and st['prayers']:
-            paused = True
-            break
-    assert paused, '新祈祷出现时应自动暂停时间'
-    page.wait_for_timeout(300)
-    shot(page, '10-prayer-autopause')
+    speed_click(page, 1)
+    page.wait_for_function("S.prayers.length > 0",timeout=30000)
+    page.wait_for_timeout(600)
+    assert state_of(page)['speed']==1, '普通祈祷不应暂停'
     page.locator('[data-act="prayers"]').click()
     page.wait_for_selector('.prayer-list-item')
     shot(page, '11-prayers')
@@ -166,7 +163,7 @@ def run(browser, url):
     page.wait_for_selector('#modalRoot .overlay', state='detached')
     page.wait_for_timeout(250)
 
-    # 继续攒信仰（中途祈祷会自动暂停，会自动恢复加速）
+    # 继续攒信仰（中途处理事件）
     st = advance_until(page, lambda s: s['faith'] >= 72 and s['day'] >= 30, max_iter=600)
     speed_click(page, 0)
     time.sleep(0.25)

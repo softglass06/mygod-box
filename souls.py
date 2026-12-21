@@ -102,10 +102,8 @@ def recommend(w,p,kind,text):
     key=kind if kind!='tech' else kind+text.partition('「')[2].partition('」')[0]
     seen=w.setdefault('noted',[])
     if key in seen:return
-    if kind.startswith('愿'):
-        if w['day']-w.get('lastWish',-30)<20:return
-        w['lastWish']=w['day']
-    else:seen.append(key)
+    if kind.startswith('愿'):return
+    seen.append(key)
     if kind=='tech' or kind.startswith('灵') or kind.startswith('首创'):
         spotlight(w,p,kind,text)
         return
@@ -306,11 +304,6 @@ def daily(w,d):
             recommend(w,p,'faith','虔诚冠绝河湾，乡人开始传唱此人的祷词')
         if not p['watched']:continue
         act_for_god(w,p,d)
-        if d>=p.get('askDay',0):
-            p['askDay']=d+90
-            paths={'矿工':'继续探矿，还是把采石手艺教给孩子','神学家':'把你的沉默写成考验，还是如实写下怀疑','史学家':'公开那段传闻，还是等找到证人','木匠':'继续研究机械，还是先为邻居盖房'}
-            paths.update(农学家='专心研究新种，还是把选种手艺教给孩子',农人='研究轮作，还是留下照顾家人')
-            event(w,p,'问','我该'+paths.get(p['job'],'追寻自己的理想，还是留下照顾家人')+'？')
         if d%30==0:
             rng=random.Random(str(w['seed'])+p['id']+str(d))
             if p.get('guidance'):

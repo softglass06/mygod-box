@@ -115,6 +115,7 @@ def enter(w,b):
         w['people'].append(p)
     else:
         p=living(w,b.get('id'))
+    if kind in ('new','wake'):W.link_resident(w,p)
     aware=kind=='host' and bool(b.get('aware'))
     w.pop('undo',None)
     if aware: W.add_memory(p,w['day'],'有人在我心中睁开了眼睛。我听得见那位神明。')

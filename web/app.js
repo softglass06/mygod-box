@@ -67,9 +67,9 @@ let S = null;
 let pos = {};
 let selectedId = null;
 let twistPick = null;
+let pausingWorld = false;
 let pendingTwist = null, pendingAbility = null, pendingDream = null;
 let pendingShape = null, pendingDisaster = null;
-let pausingWorld = false, prayerSpeed=0;
 let currentPreview = null, currentToken = null, pendingFlow = null, modalKind = null;
 let entryOpen = false, entryStep = 1, entryMode = null;
 let seenNotice = 0, noticeInit = false;
@@ -149,7 +149,6 @@ function applyState(s, opts = {}) {
   if(s.map){MW=s.map.w;MH=s.map.h}
   document.body.classList.toggle('visiting',!!s.visit);
   if (!s.started) {
-    prayerSpeed=0;
     if (!entryOpen) {
       entryOpen = true;
       entryStep = 1;
@@ -370,7 +369,7 @@ function renderHud() {
     <div class="hud-right">
       <button class="hud-btn descend" data-act="descend">✦ 降临</button>
       ${faith}
-      <button class="hud-btn" data-act="focusList">★ 关注</button><button class="hud-btn ${S.letters.length?'alert':''}" data-act="letters">来信 ${S.letters.length||''}</button>
+      <button class="hud-btn" data-act="focusList">★ 关注</button><button class="hud-btn" data-act="letters">神谕</button>
       <button class="hud-btn" data-act="land">神迹${S.land?.undo?" · 可撤回":""}</button>
 
       <button class="hud-btn ${S.prayers.length ? 'alert' : ''}" data-act="prayers">${S.silent?'祈祷 · 静默':'祈祷'}${S.prayers.length ? `<i>${S.prayers.length}</i>` : ''}</button>
@@ -426,21 +425,16 @@ function handleNotices(fresh) {
     seenNotice = ns.length ? Math.max(...ns.map(n => n.id)) : 0;
     return;
   }
-  let newPrayer = false;
   for (const n of ns) {
     if (n.id > seenNotice) {
       seenNotice = n.id;
       if(n.kind==='prayer' && (S.silent || !S.prayers.some(p=>p.pid===n.pid && p.day===n.day)))continue;
       pushNotice(n);
-      if (n.kind === 'prayer') newPrayer = true;
     }
   }
-  if(newPrayer && S.speed)prayerSpeed=S.speed;
   document.querySelectorAll('[data-wish]').forEach(el=>{
     if(!S.prayers.some(p=>String(p.id)===el.dataset.wish))el.remove();
   });
-  if(!S.prayers.length)prayerSpeed=0;
-  if (newPrayer) pauseWorld('有人向你祈祷，时间已暂停。');
 }
 function pushNotice(n) {
   const stack = $('#noticeStack');
@@ -942,6 +936,16 @@ function escape(s) { return esc(s); }
 function showPrayers() {
   if (!S || !S.started) return;
   pauseWorld('已暂停时间，可以慢慢看这些祈祷。');
+    const rows=S.letters.slice().reverse().sort((a,b)=>(b.priority??150)-(a.priority??150)).map(e=>{
+      const p=citizen(e.pid),ask=e.kind==='问';
+      let body='<article class="missive"><small>第 '+e.day+' 日 · '+esc(e.kind)+' · '+esc(p?.name||'佚名')+'</small><p>'+esc(e.text)+'</p>';
+      if(ask){
+        const opts=e.options||e.text.replace(/^我该/,'').replace(/？$/,'').split('，还是');
+        body+=opts.slice(0,2).map((v,i)=>'<button class="path" data-act="guide" data-id="'+e.id+'" data-pick="'+('AB'[i])+'">'+('AB'[i])+'　'+esc(v)+'</button>').join('');
+      }
+      if(e.kind==='异心')body+='<button class="mini-btn gold" data-act="guide" data-id="'+e.id+'" data-punish="1">警告并收回神赐</button>';
+      return body+'<button class="mini-btn" data-act="guide" data-id="'+e.id+'">'+(ask?'不回复，让对方自己决定':e.kind==='异心'?'宽恕':'收起')+'</button></article>';
+    });
   const list = S.prayers || [];
   const body = list.length ? list.map((pr, idx) => `
     <div class="wishRow"><button class="prayer-list-item ${pr.watched ? 'watched' : ''}" data-act="openPersonFromModal" data-id="${pr.pid}">
@@ -958,9 +962,9 @@ function showPrayers() {
       <button class="x" data-act="closeModal" aria-label="关闭">✕</button>
     </div>
     <button class="act-btn gold" data-act="silent">${S.silent?'恢复聆听祈祷':'一键不回应所有祈祷'}</button>
-    <p class="q-reason">${S.silent?'沉默中。新祈祷不再打断时间。':'开启后，当前和未来的祈祷均视为未回应，信仰与记忆照常变化。'}</p>
+    <p class="q-reason">${S.silent?'沉默中。新祈祷不再提醒。':'开启后，当前和未来的祈祷均视为未回应，信仰与记忆照常变化。'}</p>
     <p class="q-reason">时间已暂停。被注视者的祈祷排在最前；其余按痛苦程度与许愿频率排列。祈祷会停留约 ${list.length ? Math.max(...list.map(x => x.expiresIn)) + 1 : 14} 日；赐福、托梦、丰收或甘霖，都会让相应的祈祷得到回应。</p>
-    ${body}
+    ${body}${rows.join("")}
   `, { wide: true, kind: 'prayers' });
 }
 
@@ -1167,7 +1171,6 @@ const ACTIONS = {
   entryBack() { entryStep = 1; renderEntry(); },
   entryStart() { startWorld(); },
   speed(el) {
-    prayerSpeed=0;
     post('speed', { value: Number(el.dataset.v) }).then(applyState).catch(() => {});
   },
   prayers() { pauseWorld('已暂停时间，可以慢慢看这些祈祷。'); showPrayers(); },
@@ -2066,14 +2069,9 @@ async function silence(body){
     let s=await post('silence',body);
     document.querySelectorAll('.kind-prayer').forEach(n=>n.remove());
     if(modalKind==='prayers')closeModal();
-    const speed=prayerSpeed;
-    if(!s.prayers.length){
-      prayerSpeed=0;
-      if(speed && !s.speed && !modalKind)s=await post('speed',{value:speed});
-    }
     applyState(s);
     if(s.prayers.length)showPrayers();
-    toast(s.silent?'已保持沉默，祈祷不再打断时间':body.all===false?'恢复聆听':'这一次，你没有回答。');
+    toast(s.silent?'已保持沉默，祈祷不再提醒':body.all===false?'恢复聆听':'这一次，你没有回答。');
   }catch{}
 }
 Object.assign(ACTIONS,{
@@ -2204,20 +2202,20 @@ function checkLetters(){
     return
   }
   if(modalKind==='danger')closeModal();
-  const urgent=S.letters.find(x=>x.urgent&&!shownEvents.has(x.id));
+  const urgent=S.highlights.find(x=>x.urgent&&!shownEvents.has(x.id)) || S.highlights.find(x=>!shownEvents.has(x.id));
   if(urgent&&!S.visit&&!modalKind){
     shownEvents.add(urgent.id);
     pauseWorld();
     const p=citizen(urgent.pid);
     panel('世间大事 · '+(p?.name||'河湾'),'<p>'+esc(urgent.text)+'</p>'+
-      (p?.alive?(p.watched?'<button class="path" data-act="focusList">查看代行 · 赋予权柄</button>':'<button class="path" data-act="watch" data-id="'+p.id+'">注视此人，成为代行</button>'):'')+
-      '<button class="mini-btn" data-act="dismissEvent" data-id="'+urgent.id+'">暂不干预</button>','第 '+urgent.day+' 日 · 时间已暂停');
+      (p?.alive?(p.watched?'<button class="path" data-act="focusList">查看代行 · 赋予权柄</button>':'<button class="path" data-act="observe" data-id="'+p.id+'">静默注视 · 成为代行</button>'):'')+
+      '<button class="mini-btn" data-act="dismissEvent" data-id="'+urgent.id+'">略过</button>','第 '+urgent.day+' 日 · 时间已暂停');
     return
   }
   const l=S.letters.at(-1);
   if(l&&l.id>lastLetter&&!S.visit){
     lastLetter=l.id;
-    toast(citizen(l.pid)?.name+' · '+l.text+'（查看来信）')
+    toast(citizen(l.pid)?.name+' · '+l.text+'（查看祈祷）')
   }
 }
 async function story(op,b,done){
@@ -2234,24 +2232,12 @@ Object.assign(ACTIONS,{
   letters(){
     pauseWorld();
     const form='<div class="composer"><input id="decreeInput" maxlength="200" placeholder="自由神谕 · 最多三道，以分号分开"><button id="decreeBtn" data-act="sendLetter">落言</button></div>';
-    const rows=S.letters.slice().reverse().sort((a,b)=>(b.priority??150)-(a.priority??150)).map(e=>{
-      const p=citizen(e.pid),ask=e.kind==='问';
-      let body='<article class="missive"><small>第 '+e.day+' 日 · '+esc(e.kind)+' · '+esc(p?.name||'佚名')+'</small><p>'+esc(e.text)+'</p>';
-      if(ask){
-        const opts=e.options||e.text.replace(/^我该/,'').replace(/？$/,'').split('，还是');
-        body+=opts.slice(0,2).map((v,i)=>'<button class="path" data-act="guide" data-id="'+e.id+'" data-pick="'+('AB'[i])+'">'+('AB'[i])+'　'+esc(v)+'</button>').join('');
-        body+='<details><summary>托梦给出答案'+(S.mode==='faith'?' · 3 信仰':'')+'</summary><input class="text-input" maxlength="80" id="answer'+e.id+'" placeholder="写下梦中的指引"><button class="mini-btn gold" data-act="guide" data-id="'+e.id+'" data-dream="1">落梦</button></details>';
-      }
-      if(p?.alive&&!p.watched&&['荐','大事'].includes(e.kind))body+='<button class="mini-btn gold" data-act="watch" data-id="'+e.pid+'">注视 · 成为代行</button>';
-      if(e.kind==='异心')body+='<button class="mini-btn gold" data-act="guide" data-id="'+e.id+'" data-punish="1">警告并收回神赐</button>';
-      return body+'<button class="mini-btn" data-act="guide" data-id="'+e.id+'">'+(ask?'不回复，让对方自己决定':e.kind==='异心'?'宽恕':'收起')+'</button></article>';
-    });
-    panel('凡间来信',form+(rows.join('')||'<p>暂时没有来信。</p>'),'神谕与回信 · 时间已暂停')
+    panel('降下神谕',form,'时间已暂停')
   },
   guide(el){
     const d=el.dataset,answer=d.dream?$('#answer'+d.id).value.trim():'';
     if(d.dream&&!answer)return toast('请写下梦中的指引');
-    story('guide',{id:+d.id,punish:!!d.punish,pick:d.pick,dream:!!d.dream,answer},ACTIONS.letters)
+    story('guide',{id:+d.id,punish:!!d.punish,pick:d.pick,dream:!!d.dream,answer},showPrayers)
   },
   idea(el){
     pauseWorld();const id=el.dataset.id;

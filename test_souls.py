@@ -61,7 +61,7 @@ class Lives(unittest.TestCase):
         w,p=self.w,self.a
         p.update(watched=True,faith=0,abilities=['医术','静心'],ability_src={'医术':'赐','静心':'悟'})
         souls.daily(w,30)
-        self.assertIn('问',[e['kind'] for e in w['letters']])
+        self.assertNotIn('问',[e['kind'] for e in w['letters']])
         self.assertIn('医术',p['abilities'])
         souls.guide(w,dict(id=next(e['id'] for e in w['letters'] if e['kind']=='异心'),punish=True))
         self.assertEqual(p['abilities'],['静心'])

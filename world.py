@@ -286,7 +286,19 @@ def migrate_names(w):
     if w.get('undo'):migrate_names(w['undo'])
 
 
+def link_resident(w, p):
+    """补足陌生人双向关系，保留已有的单向感情。"""
+    for q in alive_people(w):
+        if q["id"] == p["id"]:
+            continue
+        for a,b in ((p,q),(q,p)):
+            if b["id"] not in a["rel"]:
+                a["rel"][b["id"]] = dict(love=0.0, trust=0.0, hate=0.0)
+
+
 def upgrade(w):
+    for resident in alive_people(w):
+        link_resident(w, resident)
     import souls
     for child in w['people']:
         if len(child.get('parents',[]))==2:
@@ -1336,6 +1348,7 @@ def do_resurrect(w, p, d):
         import incarnation
         incarnation.resolve(w,p)
     p['alive'] = True
+    link_resident(w,p)
     p['died_day'] = None
     p['cause'] = ''
     p['hunger'] = 15.0
@@ -2014,7 +2027,8 @@ def snapshot(w):
     next_spec = next((s for s in STEAM if s['key'] not in inv_names), None)
     return {
         'legacy':legacy.summary(w),
-        'returnNews':w.get('returnNews'),'wild':__import__('wild').init(w),'town':town.view(w),'danger':w.get('danger',[]),'letters':w.get('letters',[]),
+        'returnNews':w.get('returnNews'),'wild':__import__('wild').init(w),'town':town.view(w),'danger':w.get('danger',[]),'letters':[e for e in w.get('letters',[]) if e['kind'] not in ('荐','大事')],
+        'highlights':[e for e in w.get('letters',[]) if e['kind'] in ('荐','大事') and not e.get('topic','').startswith('愿')],
         'visit':w.get('visit'), 'origin':w.get('origin','create'), 'sleepers':[{'id':p['id'],'name':p['name']} for p in w.get('sleepers',[])],
         'day': w['day'], 'year': 1 + (w['day'] - 1) // YEAR_DAYS,
         'dayOfYear': 1 + (w['day'] - 1) % YEAR_DAYS,

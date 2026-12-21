@@ -115,7 +115,19 @@ class Game:
                     self._acc -= days
                     days = min(days, 30)
                     for _ in range(days):
-                        world.advance_day(self.world)
+                        try:
+                            world.advance_day(self.world)
+                        except Exception:
+                            # 让玩家看到实际暂停原因，保留线程以便恢复。
+                            import traceback
+                            self.world["speed"] = 0
+                            self._acc = 0
+                            world.add_notice(self.world, "world", "第%d日推演异常，时间已暂停。请保留存档。" % self.world["day"])
+                            try:
+                                (self.data_dir / "simulation-error.log").write_text(traceback.format_exc(), encoding="utf8")
+                            except OSError:
+                                pass
+                            break
                         if self.world.get('danger') or self.world['speed']==0:
                             self._acc=0
                             break
@@ -394,7 +406,6 @@ class Game:
         p['awareWatch']=p['watched'] and bool(body.get('aware'))
         w['letters']=[e for e in w.get('letters',[]) if e['pid']!=p['id'] or e['kind'] not in ('荐','问','大事')]
         if p['watched']:
-            p['askDay']=w['day']+30
             p.setdefault('plan','我想把'+p['job']+'的本领学好。')
             if p['awareWatch']:world.add_memory(p,w['day'],'我感到神明正看着我。')
             world.mark_thought(p, '感到神明的目光' if p['awareWatch'] else '此生的打算')

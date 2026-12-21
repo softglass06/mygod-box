@@ -16,6 +16,18 @@ class Visit(unittest.TestCase):
         self.w=self.g.world
         self.w['speed']=0
 
+    def test_avatar_relations_repaired(self):
+        v=self.call("enter",dict(kind="new"))["visit"]["id"]
+        self.call("leave",dict(fate="independent"))
+        p=world.by_id(self.w,v)
+        q=self.w["people"][0]
+        self.assertEqual(p["rel"][q["id"]]["hate"],0)
+        p["rel"][q["id"]]["love"]=43
+        del q["rel"][v]
+        world.upgrade(self.w)
+        self.assertEqual(q["rel"][v]["hate"],0)
+        self.assertEqual(p["rel"][q["id"]]["love"],43)
+
     def test_foreign(self):
         s=self.call('start',dict(mode='free',origin='foreign',names=['江照','叶蘅','闻舟','苏砚']))
         self.assertEqual(s['day'],241)

@@ -37,7 +37,7 @@ def run(browser,srv):
     page.wait_for_selector('[data-act=dismissEvent]')
     click('dismissEvent')
     page.wait_for_selector('.overlay',state='hidden')
-    click('letters')
+    click('prayers')
     page.wait_for_selector('.missive')
     page.wait_for_timeout(350)
     shot(page,'38-letters')
