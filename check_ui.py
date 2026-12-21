@@ -111,6 +111,7 @@ def run(browser, url):
     assert '扭曲' in page.locator('#card').inner_text()
 
     # 神谕输入：让d爱上a → 追问层次 → 信仰不足被拦下
+    page.locator('[data-act="letters"]').click()
     page.locator('#decreeInput').fill('让d爱上a')
     page.locator('#decreeInput').press('Enter')
     page.wait_for_selector('.q-opt')
@@ -174,6 +175,7 @@ def run(browser, url):
     assert st['faith'] >= 60, st['faith']
 
     # 天灾：降下天灾 → 追问哪一种 → 瘟疫 → 落言
+    page.locator('[data-act="letters"]').click()
     page.locator('#decreeInput').fill('降下天灾')
     page.locator('#decreeInput').press('Enter')
     page.wait_for_selector('.q-opt')
@@ -193,6 +195,7 @@ def run(browser, url):
 
     # 赐医术给一位染病者：治愈所有染病者
     healer = sick[0]
+    page.locator('[data-act="letters"]').click()
     page.locator('#decreeInput').fill('赐' + healer + '医术')
     page.locator('#decreeInput').press('Enter')
     page.wait_for_selector('[data-act="confirmDecree"]')
@@ -249,6 +252,7 @@ def run(browser, url):
     page.locator('[data-act="closeModal"]').first.click()
 
     # 未识别神谕
+    page.locator('[data-act="letters"]').click()
     page.locator('#decreeInput').fill('让河水倒流')
     page.locator('#decreeInput').press('Enter')
     page.wait_for_selector('.reply-text')

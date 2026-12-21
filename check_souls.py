@@ -23,6 +23,27 @@ def run(browser,srv):
     click('watch')
     click('observe',1)
     page.wait_for_selector('.bust')
+    click('focusList')
+    click('mandate')
+    click('grantRight')
+    page.wait_for_function("S.people[0].mandate==='赈粮'")
+    click('closeModal')
+    import souls
+    with srv.game.lock:
+        w=srv.game.world
+        souls.event(w,w['people'][0],'问','我该继续探矿，还是留下照顾家人？')
+        souls.spotlight(w,w['people'][1],'首创','发现了一种新作物。')
+        srv.game.rev+=1
+    page.wait_for_selector('[data-act=dismissEvent]')
+    click('dismissEvent')
+    page.wait_for_selector('.overlay',state='hidden')
+    click('letters')
+    page.wait_for_selector('.missive')
+    page.wait_for_timeout(350)
+    shot(page,'38-letters')
+    page.locator('[data-pick=B]').click()
+    page.wait_for_function("!S.letters.some(e=>e.kind==='问')")
+    click('closeModal')
     click('idea')
     page.select_option('#trigger','记忆')
     page.fill('#words','他在雨里等过我。')

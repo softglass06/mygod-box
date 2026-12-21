@@ -11,10 +11,63 @@ def note(w,msg,p=None):
 def distance(a,b):
     return abs(a['x']-b['x'])+abs(a['y']-b['y'])
 
+def adapt(z,a):
+    types=Counter(k[0] for k,v in z['spirits'].items() if v==a['id'])
+    if not types:return
+    element=max(types,key=lambda k:(types[k],k==a['id'][0]))
+    n=sum(types.values())
+    flying=element in '风雷' or n>=5
+    hp=(2 if flying else 4)+min(n-1,4)
+    a.update(element=element,flying=flying,maxHp=hp,hp=hp,strength=n)
+    a.setdefault('pack',a['species']+str((int(a['id'][1:])-1)//6))
+
+def habitat(w,a,r):
+    tile={'土':9,'水':1}.get(a['element'])
+    if not tile:return
+    width,height=w['map']['w'],w['map']['h']
+    def score(pos):
+        x,y=pos
+        return sum(W.tile_at(w,x+i,y+j)==tile for i in range(-3,4) for j in range(-3,4)
+                   if 0<=x+i<width and 0<=y+j<height)
+    opts=[(a['x'],a['y'])]
+    for _ in range(100):
+        x,y=r.randrange(width),r.randrange(height)
+        if W.walkable(w,x,y):opts.append((x,y))
+    a['x'],a['y']=max(opts,key=score)
+
+def family_loss(w,a,hunter,r):
+    z=w['wild']
+    deaths=z.setdefault('packDeaths',Counter())
+    key=a['pack']
+    deaths[key]=deaths.get(key,0)+1
+    if deaths[key]<2:return
+    kin=[q for q in z['animals'] if q.get('pack')==key and q['id'] not in z['raiders']]
+    if not kin:return
+    deaths[key]=0
+    if len(kin)<2 or r.random()<.5:
+        for q in kin:
+            q.pop('prey',None)
+            q.update(flee=w['day']+90,origin=[a['x'],a['y']])
+        note(w,a['species']+'一族接连失亲，逃离猎场。')
+    else:
+        leader=max(kin,key=lambda q:q['strength'])
+        for q in kin:
+            q.pop('prey',None)
+            if q!=leader:bite(w,leader,q)
+        leader.update(vengeance=hunter['id'],until=w['day']+2*w['map']['w'])
+        note(w,leader['kind']+'吞下同族，向'+hunter['name']+'复仇。',hunter)
+        import souls
+        souls.spotlight(w,hunter,'兽群复仇',leader['kind']+'吞并同族，正追杀'+hunter['name']+'。')
+
 def setup(w):
     z=w['wild']
-    if z.get('ecology'):return z
-    z.update(ecology=1,meat=0,gold=0,losses={},raiders=[],chronicle=[],bows=False)
+    if z.get('ecology'):
+        if not z.get('packs'):
+            for a in z['animals']:
+                if a.get('species'):adapt(z,a)
+            z['packs']=True
+        return z
+    z.update(packs=True,ecology=1,meat=0,gold=0,losses={},raiders=[],chronicle=[],bows=False)
     for row in z['trend']:
         row.append(0)
     r=random.Random(w['seed']+921)
@@ -33,6 +86,8 @@ def setup(w):
             y=r.randrange(height)
         if not W.walkable(w,x,y):x,y=W.nearest_walkable(w,x,y) or (21,12)
         a.update(x=x,y=y,species=a['kind'],strength=1)
+        adapt(z,a)
+        habitat(w,a,r)
     for p in w['people']:
         types=[k[0] for k,v in z['spirits'].items() if v==p['id']]
         if types:
@@ -62,7 +117,9 @@ def evolve(w,a,old):
     for k,v in z['spirits'].items():
         if v==old:z['spirits'][k]=a['id']
     count=list(z['spirits'].values()).count(a['id'])
-    a['strength']=count
+    adapt(z,a)
+    if not a['flying'] and not W.walkable(w,a['x'],a['y']):
+        a['x'],a['y']=W.nearest_walkable(w,a['x'],a['y']) or W.CAMP
     if count>=5:
         a['flying']=True
         a['kind']='巨鸟' if a['id'][0] in '风雷水' else '翼龙'
@@ -95,18 +152,40 @@ def ecology(w,d,r):
     counts=Counter(z['spirits'].values())
     people=[p for p in W.alive_people(w) if counts[p['id']]]
     hunted=z.get('hunt',{}).get('target')
-    available=[a for a in beasts if a['id']!=hunted]
+    available=[]
+    for a in beasts:
+        if a['id']==hunted:continue
+        if d<a.get('flee',0):
+            x,y=a['origin']
+            dx,dy=a['x']-x,a['y']-y
+            if not dx and not dy:dx=r.choice((-1,1))
+            approach(w,a,dict(x=a['x']+2*dx,y=a['y']+2*dy),r)
+            continue
+        if a.get('vengeance'):
+            p=W.by_id(w,a['vengeance'])
+            if p and p['alive'] and d<a['until']:
+                approach(w,a,p,r)
+                if distance(a,p)>1:continue
+                if r.random()<.45 and (not a['flying'] or z['bows']):note(w,p['name']+'击退了复仇的'+a['kind'],p)
+                else:
+                    p['beastKiller']=a['id']
+                    W.kill(w,p,d,'遭兽族复仇',r)
+                    if not w.get('danger'):p.pop('beastKiller',None)
+            a.pop('vengeance')
+        available.append(a)
     if d%60==0 and d>=180 and len(available)>=2 and not z['raiders']:
         if d>=z.get('truce',0) and (max(z['losses'].values(),default=0)>=3 or sum(counts[p['id']] for p in people)>=len(z['spirits'])*.3):
             target=max(people or W.alive_people(w),key=lambda p:counts[p['id']],default=None)
             if target:
                 z['raiders']=[a['id'] for a in sorted(available,key=lambda a:distance(a,target))[:4]]
+                import souls
+                souls.spotlight(w,target,'围攻','兽群正在集结，目标是'+target['name']+'。')
                 z.update(victim=target['id'],siegeEnd=d+2*w['map']['w'])
                 note(w,'兽群向河湾集结，盯上了'+target['name']+'。',target)
         if not z['raiders'] and len(available)>2:
             a=r.choice(available)
-            b=min((q for q in available if q!=a),key=lambda q:distance(a,q))
-            a['prey']=b['id']
+            b=min((q for q in available if q['pack']!=a['pack'] and (a['flying'] or not q['flying'])),key=lambda q:distance(a,q),default=None)
+            if b:a['prey']=b['id']
     if z['raiders']:
         target=W.by_id(w,z['victim'])
         group=[a for a in available if a['id'] in z['raiders']]
@@ -129,15 +208,17 @@ def ecology(w,d,r):
     for a in available:
         if not a.get('prey'):continue
         b=next((q for q in available if q['id']==a['prey']),None)
-        if not b:
+        if not b or b['pack']==a['pack']:
             a.pop('prey')
             continue
         approach(w,a,b,r)
         if distance(a,b)<=1:
             a.pop('prey')
             if b.get('flying') and not a.get('flying'):continue
-            if r.random()<a['strength']/(a['strength']+b['strength']):bite(w,a,b)
-            else:bite(w,b,a)
+            winner,loser=(a,b) if r.random()<a['strength']/(a['strength']+b['strength']) else (b,a)
+            loser['hp']-=1+winner['strength']
+            if loser['hp']<=0:bite(w,winner,loser)
+            else:a['prey']=b['id']
             break
 
 def daily(w,d,busy,people):

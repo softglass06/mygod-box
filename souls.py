@@ -89,6 +89,14 @@ def record_split(p,q):
     for a,b in ((p,q),(q,p)):
         if b['id'] not in a.setdefault('former',[]):a['former'].append(b['id'])
 
+def spotlight(w,p,kind,text):
+    if not p or not p['alive']:return
+    letters=w.setdefault('letters',[])
+    if any(e.get('urgent') and e['pid']==p['id'] and e['text']==text for e in letters):return
+    letters.append(dict(id=W._nid(w),pid=p['id'],kind='大事',topic=kind,priority=200,
+                        day=w['day'],text=text,urgent=True))
+    if not w.get('visit'):w['speed']=0
+
 def recommend(w,p,kind,text):
     if not p or not p['alive']:return
     key=kind if kind!='tech' else kind+text.partition('「')[2].partition('」')[0]
@@ -98,6 +106,9 @@ def recommend(w,p,kind,text):
         if w['day']-w.get('lastWish',-30)<20:return
         w['lastWish']=w['day']
     else:seen.append(key)
+    if kind=='tech' or kind.startswith('灵') or kind.startswith('首创'):
+        spotlight(w,p,kind,text)
+        return
     if p['watched'] or key in p.get('offered',[]):return
     p.setdefault('offered',[]).append(key)
     events=w.setdefault('letters',[])
@@ -137,7 +148,38 @@ def resolve(w,b):
 
 def event(w,p,kind,text):
     if not any(e['pid']==p['id'] and e['kind']==kind for e in w.setdefault('letters',[])):
-        w['letters'].append(dict(pid=p['id'],id=W._nid(w),kind=kind,text=text,day=w['day']))
+        letter=dict(pid=p['id'],id=W._nid(w),kind=kind,text=text,day=w['day'])
+        if kind=='问':letter['options']=options(text)
+        w['letters'].append(letter)
+
+def options(text):
+    parts=text.removeprefix('我该').rstrip('？').split('，还是',1)
+    return parts if len(parts)==2 else ['追寻自己的理想','留下照顾家人']
+
+def decide(w,p,line):
+    d=w['day']
+    p['plan']='我决定'+line
+    W.add_memory(p,d,p['plan'])
+    if '矿' in line:p['job']='矿工'
+    elif '教给' in line:
+        child=min((q for q in W.alive_people(w) if 7<=W.age_years(w,q)<16),key=lambda q:q['skill'],default=None)
+        if child:
+            child.update(master=p['id'],trade=p['job'])
+            W.add_memory(child,d,p['name']+'答应亲自教我手艺。')
+    elif '研究' in line or '理想' in line:
+        if 'legacy' in w:w['legacy']['progress']+=.2
+    elif '家人' in line:
+        for q in W.alive_people(w):
+            if q.get('family')==p.get('family') and q!=p:
+                q['hunger']=max(0,q['hunger']-4)
+                W.add_memory(q,d,p['name']+'留在家里照料我。')
+    elif '盖房' in line:
+        import town
+        try:town.build(w,dict(kind='民居'))
+        except Reject:W.add_memory(p,d,'眼下还没有条件盖房。')
+    elif '公开' in line or '考验' in line:W.add_notice(w,'history',p['name']+'决定'+line)
+    elif '写' in line or '书' in line:p['job']='抄书人'
+    W.mark_thought(p,line)
 
 def guide(w,b):
     e=next((x for x in w.get('letters',[]) if x['id']==b.get('id')),None)
@@ -149,10 +191,24 @@ def guide(w,b):
         p['mood']='惊惧'
         W.add_memory(p,w['day'],'雷声在头顶炸开，我失去了神明曾赐给我的力量。')
         W.add_notice(w,'miracle',p['name']+'受到警告，神赐已被收回。',p['id'])
-    if e['kind']=='问' and b.get('answer'):
-        p['guidance']=str(b['answer'])[:160]
-        W.add_memory(p,w['day'],'神的答复：'+p['guidance'])
-        W.mark_thought(p,p['guidance'])
+    if e['kind']=='问' and p and p['alive']:
+        choices=e.get('options') or options(e['text'])
+        line=str(b.get('answer') or '').strip()[:80]
+        if b.get('dream'):
+            if not line:raise Reject('请写下梦中的指引。')
+            if w['mode']=='faith':
+                if w['faith_pool']<3:raise Reject('托梦需要三点信仰。')
+                w['faith_pool']-=3
+            W.do_dream(w,p,line,w['day'])
+        elif b.get('pick') in ('A','B'):line=choices[b['pick']=='B']
+        if line:
+            p['guidance']=line
+            W.add_memory(p,w['day'],'神的答复：'+line)
+            W.mark_thought(p,line)
+        else:
+            i=int(p.get('gifts',{}).get('共情',0)>p.get('gifts',{}).get('野心',0))
+            W.add_memory(p,w['day'],'神没有回信，我要自己拿主意。')
+            decide(w,p,choices[i])
     w['letters'].remove(e)
 
 def suggest(w,b):
@@ -202,6 +258,34 @@ def experience(w,p,q,idea):
     if r['love']>=38 and willing and not p.get('choice'):
         p['choice']=dict(target=q['id'],due=d+4,layer='相遇',gentle=True)
 
+MANDATES=('赈粮','救病','安抚')
+
+def empower(w,b):
+    p=W.by_id(w,b.get('id'))
+    right=b.get('right')
+    if not p or not p['alive'] or not p['watched']:raise Reject('只能授予在世且正被注视的代行。')
+    if right not in (*MANDATES,''):raise Reject('未知权柄。')
+    p['mandate']=right
+    W.add_memory(p,w['day'],'神授予了我'+right+'的权柄。' if right else '神收回了我的权柄。')
+
+def act_for_god(w,p,d):
+    right=p.get('mandate')
+    if not right or d<p.get('nextMandate',0) or W.is_sick(w,p) or p.get('rebel'):return
+    others=[q for q in W.alive_people(w) if q!=p and abs(q['x']-p['x'])+abs(q['y']-p['y'])<=10]
+    if right=='救病':target=next((q for q in others if W.is_sick(w,q)),None)
+    elif right=='安抚':target=next((q for q in others if q.get('grief_until',0)>d),None)
+    else:target=max((q for q in others if q['hunger']>=40),key=lambda q:q['hunger'],default=None)
+    if not target:return
+    if right=='救病':W.cure(w,target,d)
+    elif right=='安抚':target.update(grief_until=d,mood='稍感宽慰')
+    else:target['hunger']=max(0,target['hunger']-35)
+    p['nextMandate']=d+30
+    line=p['name']+'行使「'+right+'」，帮助了'+target['name']+'。'
+    W.add_memory(target,d,line)
+    W.add_memory(p,d,line)
+    W.add_notice(w,'miracle',line,p['id'])
+    W.add_fx(w,'bless',a=target['id'],life=10)
+
 def daily(w,d):
     for p in W.alive_people(w):
         if p.get('shield') and p['shield']<=d:
@@ -221,18 +305,18 @@ def daily(w,d):
         if p['faith']>=85 and p['faith']==max(x['faith'] for x in W.alive_people(w)):
             recommend(w,p,'faith','虔诚冠绝河湾，乡人开始传唱此人的祷词')
         if not p['watched']:continue
+        act_for_god(w,p,d)
         if d>=p.get('askDay',0):
             p['askDay']=d+90
             paths={'矿工':'继续探矿，还是把采石手艺教给孩子','神学家':'把你的沉默写成考验，还是如实写下怀疑','史学家':'公开那段传闻，还是等找到证人','木匠':'继续研究机械，还是先为邻居盖房'}
+            paths.update(农学家='专心研究新种，还是把选种手艺教给孩子',农人='研究轮作，还是留下照顾家人')
             event(w,p,'问','我该'+paths.get(p['job'],'追寻自己的理想，还是留下照顾家人')+'？')
         if d%30==0:
             rng=random.Random(str(w['seed'])+p['id']+str(d))
             if p.get('guidance'):
                 line=p.pop('guidance')
                 if p['faith']>=40 or rng.random()<.55:
-                    p['plan']='我打算照神的答复行事：'+line
-                    if '矿' in line:p['job']='矿工'
-                    if '写' in line or '书' in line:p['job']='抄书人'
+                    decide(w,p,line)
                 else:
                     event(w,p,'异心','公开拒绝了你的指引，劝乡人自行决定命运。')
                     W.add_memory(p,d,'我在人前拒绝了神的安排。')

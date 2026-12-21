@@ -110,7 +110,7 @@ class Game:
                     days = min(days, 30)
                     for _ in range(days):
                         world.advance_day(self.world)
-                        if self.world.get('danger'):
+                        if self.world.get('danger') or self.world['speed']==0:
                             self._acc=0
                             break
                     self.rev += 1
@@ -226,9 +226,10 @@ class Game:
                     before=w['day']
                     start=len(world.alive_people(w))
                     w['speed']=0
+                    before_id=w['next_id']
                     for _ in range(years*world.YEAR_DAYS):
                         world.advance_day(w)
-                        if w.get('danger') or not world.alive_people(w):break
+                        if w.get('danger') or not world.alive_people(w) or any(e.get('urgent') and e['id']>=before_id for e in w.get('letters',[])):break
                     w['returnNews']=dict(days=w['day']-before,start=start,end=len(world.alive_people(w)))
                 elif op=='replant':
                     import wild
@@ -247,6 +248,7 @@ class Game:
                         if w['faith_pool']<10:raise Reject('需要十点信仰。')
                         w['faith_pool']-=10
                     z['rocks'].append([x,y,24])
+                elif op=='empower':souls.empower(w,body)
                 elif op=='guide':souls.guide(w,body)
                 elif op=='suggest':souls.suggest(w,body)
                 elif op=='forget':
@@ -378,9 +380,10 @@ class Game:
                     k=e['topic']
                     likes[k]=likes.get(k,0)+1
         p['watched'] = not p['watched']
+        if not p['watched']:p.pop('mandate',None)
         p['mindRev']=p.get('mindRev',0)+1
         p['awareWatch']=p['watched'] and bool(body.get('aware'))
-        w['letters']=[e for e in w.get('letters',[]) if e['pid']!=p['id'] or e['kind'] not in ('荐','问')]
+        w['letters']=[e for e in w.get('letters',[]) if e['pid']!=p['id'] or e['kind'] not in ('荐','问','大事')]
         if p['watched']:
             p['askDay']=w['day']+30
             p.setdefault('plan','我想把'+p['job']+'的本领学好。')

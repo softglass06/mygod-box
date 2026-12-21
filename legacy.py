@@ -83,6 +83,9 @@ def news(w,p,msg):
     s['log']=(s['log']+[f"第{w['year']}年 · "+msg])[-12:]
     W.add_memory(p,w['day'],msg)
     W.add_notice(w,'world',msg,p['id'])
+    if '第一次尝试' in msg or '试验成功' in msg:
+        import souls
+        souls.recommend(w,p,'首创'+msg.split('改良了')[-1] if '改良了' in msg else '首创播种',msg)
 
 def inherit(w,p):
     if 'legacy' not in w:return

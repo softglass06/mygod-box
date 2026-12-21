@@ -1955,7 +1955,7 @@ def person_view(w, p, index=None):
     return {
         'id': p['id'], 'name': p['name'], 'sex': p['sex'], 'alive': alive,
         'x': p['x'], 'y': p['y'], 'age': display_age(w, p),
-        'heritage':legacy.profile(w,p),
+        'heritage':legacy.profile(w,p),'mandate':p.get('mandate',''),
         'isChild': age_years(w, p) < 16,
         'traits': p['traits'], 'job': p.get('job', ''), 'mood': p['mood'],
         'hunger': round(p['hunger'], 0), 'faith': round(p['faith'], 0),

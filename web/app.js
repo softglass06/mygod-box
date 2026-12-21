@@ -159,7 +159,7 @@ function applyState(s, opts = {}) {
     return;
   }
   if (!wasStarted || entryOpen) {
-    lastLetter=0;
+    lastLetter=0;shownEvents.clear();
     entryOpen = false;
     closeModal();
     $('#entry').hidden = true;
@@ -265,7 +265,7 @@ function renderEntry() {
   if (entryStep === 1) {
     el.innerHTML = `${stars}
       <div class="entry-inner">
-        <canvas id="orb"></canvas><div class="entry-brand">神 说</div><small class="edition">薪火相传 · 0.9</small>
+        <canvas id="orb"></canvas><div class="entry-brand">神 说</div><small class="edition">薪火相传 · 0.9.1</small>
         <div class="entry-sub">永恒之中，万物未生。</div>
         <div class="entry-question">你是否选择超脱世俗的一切，<br>凭自身度过永恒？</div>
         <div class="mode-cards">
@@ -360,7 +360,7 @@ function renderHud() {
   const ai = S.ai || {};
   const html = `
     <div class="hud-left">
-      <div class="brand">神说 <small class="edition">0.9</small></div>
+      <div class="brand">神说 <small class="edition">0.9.1</small></div>
       <div class="date">神历 <b>${S.year}</b> 年 · ${S.legacy?.season||''} 第 ${S.dayOfYear} 日</div>
     </div>
     <div class="hud-mid">
@@ -381,7 +381,7 @@ function renderHud() {
   if(S.visit){
     if(hudCache==='visit'+S.visit.id+'-'+S.day+'-'+S.speed)return;
     const me=selfPerson();
-    $('#hud').innerHTML='<div class="hud-left">凡间 0.9 · '+esc(me.name)+'　神历 '+S.year+' 年 '+S.dayOfYear+' 日</div><div class="speeds">'+sp+'</div><div class="hud-right">'+(S.visit.aware?'<button class="hud-btn" data-act="inner">心中交谈</button>':'')+'<button class="hud-btn" data-act="archive">读史</button><button class="hud-btn" data-act="near">身边的人</button><button class="hud-btn" data-act="depart">离开凡间</button></div>';
+    $('#hud').innerHTML='<div class="hud-left">凡间 0.9.1 · '+esc(me.name)+'　神历 '+S.year+' 年 '+S.dayOfYear+' 日</div><div class="speeds">'+sp+'</div><div class="hud-right">'+(S.visit.aware?'<button class="hud-btn" data-act="inner">心中交谈</button>':'')+'<button class="hud-btn" data-act="archive">读史</button><button class="hud-btn" data-act="near">身边的人</button><button class="hud-btn" data-act="depart">离开凡间</button></div>';
     hudCache='visit'+S.visit.id+'-'+S.day+'-'+S.speed;return;
   }
   if (html !== hudCache) {
@@ -499,6 +499,7 @@ function cardHtml(p) {
   const job = p.job || '无业';
   const tags = elements(p.id).map(t=>'<span class="tag gold">'+t+'</span>');
   if(p.meatDays>30)tags.push('<span class="tag sick">营养不良 · '+p.meatDays+' 日无肉</span>');
+  if(p.mandate)tags.push('<span class="tag gold">代行 · '+esc(p.mandate)+'</span>');
   if(p.madUntil>S.day)tags.push('<span class="tag sick">疯乱 · 剩余 '+(p.madUntil-S.day)+' 日</span>');
   if (p.watched) tags.push('<span class="tag gold">被注视</span>');
   if (p.partnerName) tags.push(`<span class="tag pink">伴侣 · ${esc(p.partnerName)}</span>`);
@@ -596,7 +597,7 @@ function cardHtml(p) {
       <button class="act-btn ${p.watched ? '' : 'gold'}" data-act="watch" data-id="${p.id}">${p.watched ? '取消注视' : '关注 TA'}</button>
       <button class="act-btn rose" data-act="actTwist" data-id="${p.id}">扭曲情感</button>
       <button class="act-btn" data-act="actBless" data-id="${p.id}">赐福</button>
-      <button class="act-btn" data-act="actDream" data-id="${p.id}">托梦</button>
+
     </div>`;
   } else {
     h += `<div class="card-actions"><button class="act-btn gold wide" data-act="actResurrect" data-id="${p.id}">召回亡者 · 让TA回到人间</button></div>`;
@@ -1917,12 +1918,8 @@ cv.addEventListener('contextmenu', e => {
 });
 
 /* ------------------------------------------------------------------ 输入框 */
-$('#decreeBtn').addEventListener('click', sendDecree);
-$('#decreeInput').addEventListener('keydown', e => {
-  if (e.key === 'Enter' && !e.isComposing) {
-    e.preventDefault();
-    sendDecree();
-  }
+document.addEventListener('keydown',e=>{
+  if(e.target.id==='decreeInput'&&e.key==='Enter'&&!e.isComposing){e.preventDefault();sendDecree()}
 });
 
 /* ------------------------------------------------------------------ 启动 */
@@ -2192,10 +2189,11 @@ function soulCard(p){
 }
 function chooseWatch(id){
   pauseWorld();
-  panel('注视 '+citizen(id).name,choices([[id,'悄悄注视','不让对方知道你的存在。'],[id,'让对方察觉','这次注视将留在记忆里。']],'observe'));
+  panel('注视为代行 · '+citizen(id).name,choices([[id,'悄悄注视','不让对方知道你的存在。'],[id,'让对方察觉','这次注视将留在记忆里。']],'observe'));
   document.querySelectorAll('[data-act="observe"]')[1].dataset.aware='1'
 }
 let lastLetter=0;
+const shownEvents=new Set();
 function checkLetters(){
   const e=S.danger[0];
   if(e){
@@ -2206,6 +2204,16 @@ function checkLetters(){
     return
   }
   if(modalKind==='danger')closeModal();
+  const urgent=S.letters.find(x=>x.urgent&&!shownEvents.has(x.id));
+  if(urgent&&!S.visit&&!modalKind){
+    shownEvents.add(urgent.id);
+    pauseWorld();
+    const p=citizen(urgent.pid);
+    panel('世间大事 · '+(p?.name||'河湾'),'<p>'+esc(urgent.text)+'</p>'+
+      (p?.alive?(p.watched?'<button class="path" data-act="focusList">查看代行 · 赋予权柄</button>':'<button class="path" data-act="watch" data-id="'+p.id+'">注视此人，成为代行</button>'):'')+
+      '<button class="mini-btn" data-act="dismissEvent" data-id="'+urgent.id+'">暂不干预</button>','第 '+urgent.day+' 日 · 时间已暂停');
+    return
+  }
   const l=S.letters.at(-1);
   if(l&&l.id>lastLetter&&!S.visit){
     lastLetter=l.id;
@@ -2216,20 +2224,35 @@ async function story(op,b,done){
   try{const res=await post('story',{op,...b});closeModal();applyState(res);if(!res.danger.length&&done)done()}catch{}
 }
 Object.assign(ACTIONS,{
+  dismissEvent(el){story('guide',{id:+el.dataset.id})},
   rescue(el){story('rescue',{id:S.danger[0].id,save:!!+el.dataset.id},()=>toast('已暂停，选择倍率继续。'))},
   async observe(el){
     const id=el.dataset.id;
     try{const res=await post('watch',{id,aware:!!el.dataset.aware});closeModal();applyState(res);selectPerson(id)}catch{}
   },
+  sendLetter(){sendDecree()},
   letters(){
     pauseWorld();
-    panel('凡间来信',S.letters.slice().reverse().sort((a,b)=>(b.priority??150)-(a.priority??150)).map(e=>`<div class="them"><small>第 ${e.day} 日 · ${e.kind} · ${esc(citizen(e.pid)?.name)}</small>${esc(e.text)}<br>
-    ${e.kind==='荐'?'<button class="mini-btn gold" data-act="watch" data-id="'+e.pid+'">注视此人</button>':''}
-    ${e.kind==='异心'?'<button class="mini-btn gold" data-act="guide" data-id="'+e.id+'" data-punish="1">警告并收回神赐</button>':''}
-    ${e.kind==='问'?'<input maxlength="160" id="answer'+e.id+'" placeholder="你可以给出指引，也可以沉默"><button class="mini-btn gold" data-act="guide" data-id="'+e.id+'" data-answer="1">答复</button>':''}
-    <button class="mini-btn" data-act="guide" data-id="${e.id}">${e.kind==='异心'?'宽恕':e.kind==='问'?'沉默':'收起'}</button></div>`).join('')||'暂时没有来信。')
+    const form='<div class="composer"><input id="decreeInput" maxlength="200" placeholder="自由神谕 · 最多三道，以分号分开"><button id="decreeBtn" data-act="sendLetter">落言</button></div>';
+    const rows=S.letters.slice().reverse().sort((a,b)=>(b.priority??150)-(a.priority??150)).map(e=>{
+      const p=citizen(e.pid),ask=e.kind==='问';
+      let body='<article class="missive"><small>第 '+e.day+' 日 · '+esc(e.kind)+' · '+esc(p?.name||'佚名')+'</small><p>'+esc(e.text)+'</p>';
+      if(ask){
+        const opts=e.options||e.text.replace(/^我该/,'').replace(/？$/,'').split('，还是');
+        body+=opts.slice(0,2).map((v,i)=>'<button class="path" data-act="guide" data-id="'+e.id+'" data-pick="'+('AB'[i])+'">'+('AB'[i])+'　'+esc(v)+'</button>').join('');
+        body+='<details><summary>托梦给出答案'+(S.mode==='faith'?' · 3 信仰':'')+'</summary><input class="text-input" maxlength="80" id="answer'+e.id+'" placeholder="写下梦中的指引"><button class="mini-btn gold" data-act="guide" data-id="'+e.id+'" data-dream="1">落梦</button></details>';
+      }
+      if(p?.alive&&!p.watched&&['荐','大事'].includes(e.kind))body+='<button class="mini-btn gold" data-act="watch" data-id="'+e.pid+'">注视 · 成为代行</button>';
+      if(e.kind==='异心')body+='<button class="mini-btn gold" data-act="guide" data-id="'+e.id+'" data-punish="1">警告并收回神赐</button>';
+      return body+'<button class="mini-btn" data-act="guide" data-id="'+e.id+'">'+(ask?'不回复，让对方自己决定':e.kind==='异心'?'宽恕':'收起')+'</button></article>';
+    });
+    panel('凡间来信',form+(rows.join('')||'<p>暂时没有来信。</p>'),'神谕与回信 · 时间已暂停')
   },
-  guide(el){const d=el.dataset;story('guide',{id:+d.id,punish:!!d.punish,answer:d.answer?$('#answer'+d.id).value:''},ACTIONS.letters)},
+  guide(el){
+    const d=el.dataset,answer=d.dream?$('#answer'+d.id).value.trim():'';
+    if(d.dream&&!answer)return toast('请写下梦中的指引');
+    story('guide',{id:+d.id,punish:!!d.punish,pick:d.pick,dream:!!d.dream,answer},ACTIONS.letters)
+  },
   idea(el){
     pauseWorld();const id=el.dataset.id;
     panel('给 '+citizen(id).name+' 种下念头',`<p>只改变感受。如何回应，由两人自己决定。</p>
@@ -2369,9 +2392,10 @@ function drawFauna(g,r){
   const sheep=a.kind==='羊',deer=a.kind.includes('鹿'),magic=Object.values(z.spirits).includes(a.id);
   const fur=sheep?'#f4edd3':deer?'#c49357':a.kind==='火狐'?'#e67437':magic?'#dffaff':'#717485';
   g.save();g.translate(a.x*T,a.y*T);
-  if(z.raiders.includes(a.id)){r(14,-15,4,8,'#f34');r(14,-5,4,3,'#f34')}
+  if(a.hp<a.maxHp){r(4,-7,24,3,'#472625');r(4,-7,Math.ceil(24*a.hp/a.maxHp),3,'#df7554')}
+  if(a.vengeance||z.raiders.includes(a.id)){r(14,-15,4,8,'#f34');r(14,-5,4,3,'#f34')}
   if(a.flying){
-    const bird=a.kind==='巨鸟',wing=bird?'#d6ecfb':'#4d7969',edge=bird?'#515687':'#28384a';
+    const bird=a.kind==='巨鸟'||a.element==='风'||a.element==='雷',wing=bird?'#d6ecfb':'#4d7969',edge=bird?'#515687':'#28384a';
     r(-5,21,45,7,'#16263550');g.translate(0,-14+Math.sin(performance.now()/300)*3);
     for(const side of [-1,1]){
       g.save();g.translate(12,13);g.scale(side,1);g.rotate(.35*Math.sin(performance.now()/180));
@@ -2401,8 +2425,18 @@ Object.assign(ACTIONS,{
  expandBio(el){el.parentNode.open=!el.parentNode.open;expandedPerson=el.parentNode.open?selectedId:null},
  replant(){const {x,y}=ctxInfo;hideCtx();story("replant",{x,y},()=>toast("村民会在空闲时前往补种。"))},
  ore(){const {x,y}=ctxInfo;hideCtx();story('ore',{x,y},()=>toast('岩层隆起，矿脉显露。'))},
+ mandate(el){
+   const id=el.dataset.id,p=citizen(id);
+   panel('授予代行 · '+p.name,choices([['赈粮','赈粮','为附近饥饿最重的人缓解饥饿。'],['救病','救病','救治附近一位患病的人。'],['安抚','安抚','抚慰附近正在哀悼的人。'],['','收回权柄','停止代行施展奇迹。']],'grantRight'),'每人一项 · 十格内 · 每三十日至多一次 · 取消注视时收回');
+   document.querySelectorAll('[data-act=grantRight]').forEach(btn=>btn.dataset.pid=id)
+ },
+ grantRight(el){story('empower',{id:el.dataset.pid,right:el.dataset.id},ACTIONS.focusList)},
  focusList(){
- pauseWorld();panel('特别关注',S.people.filter(p=>p.watched).sort((a,b)=>Number(!!b.prayer)-Number(!!a.prayer)).map(p=>'<button class="path soul" data-act="openPersonFromModal" data-id="'+p.id+'">'+portrait(p)+'<span>'+esc(p.name)+' · '+esc(p.job)+'<small>'+esc(p.alive?(p.prayer?'正在向你祈祷':p.activity):p.epitaph)+'</small></span></button>').join('')||'点选一位居民，选择「关注 TA」后即可在这里找到对方。','祈祷优先 · 点击画像查看人物')
+   pauseWorld();
+   const rows=S.people.filter(p=>p.watched).sort((a,b)=>Number(!!b.prayer)-Number(!!a.prayer)).map(p=>
+     '<div class="deputy"><button class="path soul" data-act="openPersonFromModal" data-id="'+p.id+'">'+portrait(p)+'<span>'+esc(p.name)+' · '+esc(p.job)+'<small>'+esc(p.alive?(p.prayer?'正在向你祈祷':p.activity):p.epitaph)+'</small></span></button>'+
+     (p.alive?'<button class="mini-btn gold" data-act="mandate" data-id="'+p.id+'">'+esc(p.mandate||'赋予权柄')+'</button>':'')+'</div>');
+   panel('特别关注 · 代行',rows.join('')||'注视一位居民，即可在这里找到对方。','点击画像查看人物 · 点击权柄可更换或收回')
  },
  ledger(){
  pauseWorld();const z=S.wild;

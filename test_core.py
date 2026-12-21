@@ -146,12 +146,15 @@ class CoreTest(unittest.TestCase):
     def test_simulation_runs_and_prayers_happen(self):
         self.g, self.tmp = fresh_game('faith')
         w = self.g.world
+        # 已过期祈祷会在百日后清理，逐日统计这段时间真正出现过的祈祷。
+        seen=set()
         for _ in range(120):
             world.advance_day(w)
+            seen.update(pr['id'] for pr in w['prayers'])
         self.assertEqual(w['day'], 121)
         self.assertEqual(w['year'], 3)
         self.assertTrue(all(0 <= p['hunger'] <= 100 for p in w['people'] if p['alive']))
-        self.assertGreaterEqual(len(w['prayers']), 1)
+        self.assertGreaterEqual(len(seen), 1)
         # 祈祷问题：赐福会回应祈祷
         w['stockpile'] = 200
         pr = next((x for x in w['prayers'] if not x['answered'] and not x['expired']), None)

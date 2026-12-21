@@ -136,11 +136,11 @@ def step(w,d,busy):
     animals=z['animals']
     hunt=z.get('hunt')
     for a in animals:
-        if a.get('prey') or a['id'] in z['raiders'] or (hunt and hunt['target']==a['id']):continue
+        if a.get('vengeance') or a.get('flee',0)>d or a.get('prey') or a['id'] in z['raiders'] or (hunt and hunt['target']==a['id']):continue
         if d%3:continue
         dx,dy=r.choice([(1,0),(-1,0),(0,1),(0,-1)])
         x,y=a['x']+dx,a['y']+dy
-        if W.walkable(w,x,y):a.update(x=x,y=y)
+        if W.walkable(w,x,y) or (a.get('flying') and 0<=x<w['map']['w'] and 0<=y<w['map']['h']):a.update(x=x,y=y)
     if d%30==0:
         if z['herd']>=2 and z['meat']<max(18,len(people)*4):
             z['herd']+=1
@@ -184,7 +184,11 @@ def step(w,d,busy):
             p.update(x=flyer['x'],y=flyer['y'])
             ready=False
             continue
-        path=land.route(w,p,{(a['x'],a['y'])})
+        goals={(a['x'],a['y'])}
+        if z['bows'] and not W.walkable(w,a['x'],a['y']):
+            goals={(x,y) for x in range(a['x']-6,a['x']+7) for y in range(a['y']-6,a['y']+7)
+                   if abs(x-a['x'])+abs(y-a['y'])<=7 and W.walkable(w,x,y)}
+        path=land.route(w,p,goals)
         if path and path[1]:
             stride=max(1+E.rank(z,p,'风'),E.rank(z,p,'雷')*3)
             p['x'],p['y']=path[1][min(len(path[1]),stride)-1]
@@ -197,9 +201,11 @@ def step(w,d,busy):
             z['flames']=[[a['x']+i,a['y']+j,d+4] for i in range(-2,3) for j in range(-2,3) if i*i+j*j<=5]
             record(w,'烈焰漫过猎场，'+a['kind']+'陷入火海。')
         chance=min(.94,.06+.09*len(party)+.06*len(w['steam']['inventions'])+.06*fire+.12*(t['iron']>=4))
-        chance=max(.04,chance-.07*(a.get('strength',1)-1))
+        chance=max(.04,chance-.07*(a.get('strength',1)-1)+.12*(a['maxHp']-a['hp']))
         if d<600:chance=min(chance,.18)
+        if a.get('flying'):chance=min(.97,chance+.2)
         if r.random()>chance:
+            a['hp']=max(1,a['hp']-1)
             q=r.choice(party)
             record(w,a['kind']+'反扑，'+q['name']+'未能捕获它。',q)
             if r.random()<.055:W.kill(w,q,d,'被'+a['kind']+'反杀',r)
@@ -210,6 +216,7 @@ def step(w,d,busy):
         z['losses'][k]=z['losses'].get(k,0)+1
     animals.remove(a)
     p=r.choice(party)
+    if a.get('pack'):E.family_loss(w,a,p,r)
     if a['id'] in spirits.values() and r.random()<.6:
         p=max(party,key=lambda q:power(z,q['id'],a['id'][0]))
     if a['kind']=='羊' and z['herd']<6:

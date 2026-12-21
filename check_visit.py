@@ -31,6 +31,7 @@ def run(browser,url):
     assert not state_of(page)['land']['marks']
     click('zoomOut')
     click('home')
+    page.locator('[data-act="letters"]').click()
     page.fill('#decreeInput','让b爱上c；让c爱上d')
     page.press('#decreeInput','Enter')
     for _ in range(2): page.get_by_text('扭曲情感',exact=True).first.click()
