@@ -17,6 +17,9 @@ def run(browser,srv):
     click('entryStart')
     click('speed')
     page.evaluate("selectPerson('p1')")
+    page.locator('.ancestry summary').click()
+    assert '家产' in page.locator('.ancestry').inner_text()
+    page.locator('.ancestry summary').click()
     click('watch')
     click('observe',1)
     page.wait_for_selector('.bust')
@@ -46,6 +49,8 @@ def run(browser,srv):
     click('closeModal')
     click('ledger')
     assert page.locator('.stockline').count()==6
+    assert '余粮可食' in page.locator('.modal').inner_text()
+    shot(page,'37-season')
     click('closeModal')
     click('moreWorld')
     click('town')

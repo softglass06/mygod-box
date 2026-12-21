@@ -19,6 +19,7 @@ def setup(w,b):
                 try:age=int(data.get('age',rng.randint(19,44)))
                 except (TypeError,ValueError):raise Reject('请填入年龄。')
                 if not 18<=age<=65:raise Reject('初民年龄应在18至65岁之间。')
+                if data.get('sex') in ('m','f'):p['sex']=data['sex']
                 p['born_day']=1-age*60
                 p['job']=str(data.get('job') or rng.choice(['农人','猎人','木匠','草医','抄书人','矿工']))[:10]
                 p['traits']={'label':str(data.get('trait') or rng.choice(['好奇','温婉','倔强','沉稳','寡言']))[:12],
@@ -40,6 +41,8 @@ def setup(w,b):
                     if a['partner']==c['id']:continue
                     if a['partner'] or c['partner']:raise Reject('初始伴侣关系冲突。')
                     W.form_couple(w,a,c,1)
+                elif data.get('bond')=='手足':
+                    for u,v in ((a,c),(c,a)):u.setdefault('siblings',[]).append(v['id'])
                 elif data.get('bond')=='暗恋':a['rel'][c['id']]['love']=53
                 else:a['rel'][c['id']]['trust']=80
     for p in people:

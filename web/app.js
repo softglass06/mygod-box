@@ -45,10 +45,10 @@ const SHAPE_DESC = {
 };
 const DEFAULT_NAMES = ['a', 'b', 'c', 'd'];
 const NAME_HINTS = [
-  '沉稳的木匠，惜字如金，却把身边人记在心里。和b相依为命。',
-  '温婉的草医，总把最好的留给身边人。a的伴侣。',
-  '寡言的猎人，认准的事十年不改。心里装着b。',
-  '倔强的抄书人，只信亲眼所见。和a从小认识。',
+  '性情沉稳，惜字如金，却把身边人记在心里。和b相依为命。',
+  '性情温婉，总把最好的留给身边人。a的伴侣。',
+  '沉默寡言，认准的事十年不改。心里装着b。',
+  '生性倔强，只信亲眼所见。和a从小认识。',
 ];
 
 const C = {
@@ -265,7 +265,7 @@ function renderEntry() {
   if (entryStep === 1) {
     el.innerHTML = `${stars}
       <div class="entry-inner">
-        <canvas id="orb"></canvas><div class="entry-brand">神 说</div><small class="edition">万灵竞逐 · 0.8</small>
+        <canvas id="orb"></canvas><div class="entry-brand">神 说</div><small class="edition">薪火相传 · 0.9</small>
         <div class="entry-sub">永恒之中，万物未生。</div>
         <div class="entry-question">你是否选择超脱世俗的一切，<br>凭自身度过永恒？</div>
         <div class="mode-cards">
@@ -289,13 +289,20 @@ function renderEntry() {
       <div class="entry-inner">
         <div class="entry-brand small">世界的来处</div>
         <div class="origins">
-          <label><input type="radio" name="origin" value="create" checked> 神爱世人<small>塑造河湾，命名四位初民</small></label>
+          <label><input type="radio" name="origin" value="create" checked> 神爱世人<small>塑造河湾，命名初民</small></label>
           <label><input type="radio" name="origin" value="foreign"> 外神降临<small>四年后抵达，世间已有往事</small></label>
         </div>
         <label class="land">东岸地貌　<select id="land"><option value="plain">草原</option><option value="forest">密林</option><option value="lake">湖泊</option></select></label>
         <div class="origins setup"><label>世界大小 <select id="worldSize">${[80,160,320,640].map(n=>'<option value="'+n+'">'+n+' × '+n*.6+'</option>').join('')}</select></label>
         <label class="land">初民命运 <select id="destiny"><option value="fixed">既定命运</option><option value="strangers">陌生初民</option><option value="random">随机人生</option><option value="custom">亲手编织</option></select></label></div>
-        <div class="land" id="profiles" hidden></div>
+        <div class="setup lineage">
+<label>本族初民 <input id="count" type="number" value="4" min="0" max="24"></label>
+<label>其他氏族 <select id="groups"><option value="0">无</option><option value="1">1 族</option><option selected value="2">2 族</option><option value="3">3 族</option><option value="4">4 族</option></select></label>
+<label>血缘 <select id="kin"><option value="strict">近亲禁婚</option><option value="risk">遗传风险</option><option value="free">不限</option></select></label>
+<label>生存 <select id="hard"><option>乐土</option><option selected>人间</option><option>苦难</option><option>绝境</option></select></label>
+<label>文明 <select id="pace"><option>迅速</option><option>标准</option><option selected>漫长</option><option>永世</option></select></label>
+<small>每族四人，共居河湾。下方仅编写本族前四人。零人口需同时关闭其他氏族。</small></div>
+<div class="land" id="profiles" hidden></div>
         <div class="names-grid">
           ${DEFAULT_NAMES.map((n, i) => `
             <div class="name-card">
@@ -313,12 +320,18 @@ function renderEntry() {
   }
 }
 
+document.addEventListener('input',event=>{
+  if(event.target.id==='count'){
+    const n=Number(event.target.value);
+    document.querySelectorAll('.name-card').forEach((el,i)=>el.hidden=i>=n);
+  }
+});
 async function startWorld() {
   const inputs = [...document.querySelectorAll('.name-input')];
   const names = inputs.map(i => i.value.trim());
   try {
     const origin=$('input[name=origin]:checked').value;
-    const res = await post('start', { mode: entryMode, names:origin==='foreign'?DEFAULT_NAMES:names, origin, size:+$('#worldSize').value, fate:origin==='foreign'?'fixed':$('#destiny').value,profiles:readProfiles(),land:$('#land').value });
+    const res = await post('start', { mode: entryMode, names:origin==='foreign'?DEFAULT_NAMES:names, origin, count:+$('#count').value,groups:+$('#groups').value,kin:$('#kin').value,hard:$('#hard').selectedIndex,pace:$('#pace').selectedIndex,size:+$('#worldSize').value, fate:origin==='foreign'?'fixed':$('#destiny').value,profiles:readProfiles(),land:$('#land').value });
     pos = {};
     selectedId = null;
     twistPick = null;
@@ -347,8 +360,8 @@ function renderHud() {
   const ai = S.ai || {};
   const html = `
     <div class="hud-left">
-      <div class="brand">神说 <small class="edition">0.8</small></div>
-      <div class="date">神历 <b>${S.year}</b> 年 · 第 ${S.dayOfYear} 日</div>
+      <div class="brand">神说 <small class="edition">0.9</small></div>
+      <div class="date">神历 <b>${S.year}</b> 年 · ${S.legacy?.season||''} 第 ${S.dayOfYear} 日</div>
     </div>
     <div class="hud-mid">
       <div class="speeds">${sp}</div>
@@ -368,7 +381,7 @@ function renderHud() {
   if(S.visit){
     if(hudCache==='visit'+S.visit.id+'-'+S.day+'-'+S.speed)return;
     const me=selfPerson();
-    $('#hud').innerHTML='<div class="hud-left">凡间 0.8 · '+esc(me.name)+'　神历 '+S.year+' 年 '+S.dayOfYear+' 日</div><div class="speeds">'+sp+'</div><div class="hud-right">'+(S.visit.aware?'<button class="hud-btn" data-act="inner">心中交谈</button>':'')+'<button class="hud-btn" data-act="archive">读史</button><button class="hud-btn" data-act="near">身边的人</button><button class="hud-btn" data-act="depart">离开凡间</button></div>';
+    $('#hud').innerHTML='<div class="hud-left">凡间 0.9 · '+esc(me.name)+'　神历 '+S.year+' 年 '+S.dayOfYear+' 日</div><div class="speeds">'+sp+'</div><div class="hud-right">'+(S.visit.aware?'<button class="hud-btn" data-act="inner">心中交谈</button>':'')+'<button class="hud-btn" data-act="archive">读史</button><button class="hud-btn" data-act="near">身边的人</button><button class="hud-btn" data-act="depart">离开凡间</button></div>';
     hudCache='visit'+S.visit.id+'-'+S.day+'-'+S.speed;return;
   }
   if (html !== hudCache) {
@@ -474,7 +487,9 @@ function updateCard() {
   if (cardCache.id === p.id && cardCache.html === html) return;
   const st = el.scrollTop;
   el.hidden = false;
+  const keep=cardCache.id===p.id&&el.querySelector('.ancestry')?.open;
   el.innerHTML = html;
+  if(keep&&el.querySelector('.ancestry'))el.querySelector('.ancestry').open=true;
   el.scrollTop = st;
   cardCache = { id: p.id, html };
 }
@@ -502,6 +517,10 @@ function cardHtml(p) {
     </div>`;
   h += `<p class="bio">${esc(p.traits.desc)}。${alive ? `此刻${esc(p.activity)}。` : `第 ${p.diedDay} 日${esc(p.cause)}。`}</p>`;
   h+=soulCard(p);
+  if(p.heritage){
+    const a=p.heritage;
+    h+='<details class="ancestry"><summary>家谱与师承 · '+(a.clan?'氏族 '+a.clan:'本族')+' · 农艺 '+a.skill+'</summary><p>父母　'+esc(a.parents.join('、')||'未记载')+'<br>子女　'+esc(a.children.join('、')||'无')+'<br>师父　'+esc(a.master)+'　养亲　'+esc(a.guardian)+'<br>家产　工具 '+a.tools+' 件 · 土地 '+a.plots+' 块</p><p>'+Object.entries(a.gifts).sort((x,y)=>y[1]-x[1]).map(([k,v])=>esc(k)+' '+v).join('　')+'</p></details>'
+  }
   if (tags.length) h += `<div class="tags">${tags.join('')}</div>`;
   if (alive) {
     h += `<div class="stats">
@@ -977,8 +996,9 @@ function showCiv() {
       <div><div class="modal-kicker">世道</div><h3>营地的文明与非凡</h3></div>
       <button class="x" data-act="closeModal" aria-label="关闭">✕</button>
     </div>
-    <button class="act-btn" data-act="archive">河湾纪事 · 对照史料与神迹</button><h4 class="civ-h">蒸汽造物</h4>
-    <p class="q-reason">灵感每日积累：木匠、工匠、抄书人、史学家、神学家，以及拥有「金石手」「巧手」「先知」的人贡献最多。第一台机器大约需要 25 点灵感。</p>
+    <button class="act-btn" data-act="archive">河湾纪事 · 对照史料与神迹</button><h4 class="civ-h">文明传承</h4>
+    <p class="q-reason">${S.legacy?.pace?['采集','狩猎','木作','农耕','草药','文字','蒸汽研究'][[5,12,30,60,100,200].filter(n=>S.legacy.progress>=S.legacy.pace*n).length]:''} · 每年春天，族人凭观察与创造积累经验。少年七岁拜师，十六岁出师。田契和收成见账簿。</p><h4 class="civ-h">蒸汽造物</h4>
+    <p class="q-reason">进入蒸汽研究阶段后，木匠、工匠、抄书人、史学家、神学家，以及拥有「金石手」「巧手」「先知」的人贡献最多。第一台机器大约需要 25 点灵感。</p>
     ${prog}
     ${invHtml}
     <h4 class="civ-h">职业</h4>
@@ -1323,6 +1343,9 @@ function drawTile(g, x, y, type, now) {
   const ox = x * T, oy = y * T, h = hash2(x, y);
   if (type === 0) {
     baseGrass(g, ox, oy, h);
+    if(S.legacy?.season==='冬'||S.legacy?.season==='秋'){
+      g.fillStyle=S.legacy.season==='冬'?'#dceafa66':'#d597332e';g.fillRect(ox,oy,T,T)
+    }
     g.fillStyle = C.grass3;
     if (h > 0.15) g.fillRect(ox + 4 + ((h * 21) | 0) % 18, oy + 6 + ((h * 53) | 0) % 20, 4, 4);
     if (h < 0.12) { g.fillStyle = '#d9b97c'; g.fillRect(ox + 18, oy + 20, 4, 4); }
@@ -1380,7 +1403,9 @@ function drawTile(g, x, y, type, now) {
     g.fillStyle = C.field; g.fillRect(ox, oy, T, T);
     g.fillStyle = C.field2;
     for (let i = 0; i < 4; i++) g.fillRect(ox + 4, oy + 5 + i * 7, 24, 3);
-    g.fillStyle = C.crop;
+    const field=S.legacy?.fields?.find(f=>f.x===x&&f.y===y);
+    if(field&&!field.sown)return;
+    g.fillStyle = S.legacy?.season==='春'?'#89ba53':C.crop;
     for (let i = 0; i < 3; i++) if (hash2(x * 3 + i, y) > 0.35) g.fillRect(ox + 6 + i * 8, oy + 4 + i * 3 + (i % 2), 3, 3);
   } else if (type === 6) {
     baseGrass(g, ox, oy, h);
@@ -2122,12 +2147,12 @@ document.addEventListener('change',e=>{
   初民 ${i+1}<input type="number" min="18" max="65" value="24" title="年龄">
   <input placeholder="职业"><input placeholder="性格"><input placeholder="过往"><input placeholder="秘密">
   <select><option value="-1">独自前来</option>${[0,1,2,3].filter(x=>x!==i).map(x=>'<option value="'+x+'">初民 '+(x+1)+'</option>').join('')}</select>
-  <select><option>暗恋</option><option>伴侣</option><option>挚友</option></select></div>`).join('')
+  <select><option>暗恋</option><option>伴侣</option><option>挚友</option><option>手足</option></select><select title="性别"><option value="">默认性别</option><option value="m">男</option><option value="f">女</option></select></div>`).join('')
 });
 function readProfiles(){
   return [...document.querySelectorAll('.profile')].map(row=>{
-    const [age,job,trait,past,secret,to,bond]=[...row.querySelectorAll('input,select')].map(x=>x.value);
-    return {age,job,trait,past,secret,to,bond}
+    const [age,job,trait,past,secret,to,bond,sex]=[...row.querySelectorAll('input,select')].map(x=>x.value);
+    return {age,job,trait,past,secret,to,bond,sex}
   })
 }
 function portrait(p){
@@ -2381,7 +2406,9 @@ Object.assign(ACTIONS,{
  },
  ledger(){
  pauseWorld();const z=S.wild;
- panel('河湾账簿',stocks().map((n,i)=>{
+ const a=S.legacy;
+ const book=a?.season?'<h3>'+a.season+' · 余粮可食 '+a.days+' 日</h3><p>在世 '+S.people.filter(p=>p.alive).length+' 人 · 历代 '+S.people.length+' 人 · 其中未满十六岁 '+S.people.filter(p=>p.alive&&p.isChild).length+' 人</p><p>仓容 '+a.capacity+' 份 · 粮窖 '+a.stores+' 座 · 超出部分露天存放，腐败加快。</p><p>本季采集 +'+a.gather+'　消耗 −'+a.eaten+'　腐败 −'+a.loss+'<br>耕田 '+a.fields.length+' 块 · 最近秋收 '+a.harvest+' 份</p><details><summary>氏族记事与田契</summary>'+a.fields.map(f=>'<p>田 ('+f.x+','+f.y+') · '+esc(S.people.find(p=>p.id===f.owner)?.name||'无主')+' · 地力 '+f.soil+' · '+(f.sown?'在田':'休耕')+'</p>').join('')+a.log.slice().reverse().map(t=>'<p>'+esc(t)+'</p>').join('')+'</details>':'';
+ panel('河湾账簿',book+stocks().map((n,i)=>{
  const data=z.trend.map(row=>row[i+1]).concat(n),max=Math.max(1,...data),min=Math.min(...data);
  const line=data.map((v,j)=>j*208/Math.max(1,data.length-1)+','+(31-28*(v-min)/Math.max(1,max-min))).join(' ');
  return '<div class="stockline">'+stockNames[i]+' '+n+'<svg viewBox="0 0 210 34" width="210"><polyline points="'+line+'" stroke="#936027" stroke-width="2" fill="none"/></svg>'+min+' – '+max+'</div>'

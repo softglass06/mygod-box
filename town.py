@@ -1,6 +1,4 @@
 """河湾建设与馆藏。"""
-import math
-import random
 import world as W
 import land
 from intent import Reject
@@ -11,14 +9,9 @@ def init(w,b):
     size=b.get('size',80)
     if size not in (80,160,320,640):raise Reject('地图尺寸不对。')
     if size==80:return
-    rng=random.Random(w['seed'])
     tiles=W._tiles(w)
-    for y in range(size*3//5):
-        if y>=len(tiles):tiles.append([])
-        row=tiles[y]
-        for x in range(len(row),size):
-            z=math.sin(x/12)+math.cos(y/9)+math.sin((x+y)/19)+math.cos((x-2*y)/27)
-            row.append(1 if z<-.95 else 2 if z<-.7 else 9 if z>2.6 else 3 if rng.random()<.19 else 0)
+    for row in tiles:row.extend([0]*(size-len(row)))
+    tiles.extend([[0]*size for _ in range(size*3//5-len(tiles))])
     w['map'].update(w=size,h=len(tiles))
 
 def data(w):
@@ -118,12 +111,14 @@ def step(w,d,busy):
     import wild
     z=wild.init(w)
     t=data(w)
+    s=w.get('legacy')
     if d%45==0 and w.get('wood',0)>=3:
         missing=next((k for k in COST if not any(a['kind']==k for a in t['sites'])),None)
+        if s and s['progress']<100*s['pace'] and missing not in ('民居','木桥'):missing=None
         if missing:
             try:build(w,dict(kind=missing))
             except Reject:
-                if missing=='木桥':buildable=next((k for k in ('教堂','图书馆','工坊') if not any(a['kind']==k for a in t['sites'])),None)
+                if missing=='木桥' and not s:buildable=next((k for k in ('教堂','图书馆','工坊') if not any(a['kind']==k for a in t['sites'])),None)
                 else:buildable=None
                 if buildable:
                     try:build(w,dict(kind=buildable))
@@ -147,6 +142,7 @@ def step(w,d,busy):
                 t['stone']-=stone
                 t['iron']-=iron
                 a.update(status='在建',due=d+6)
+    if s and s['progress']<50*s['pace'] and not any(p['job']=='矿工' for p in W.alive_people(w)):return
     miners=[p for p in W.alive_people(w) if p['id'] not in busy and p['state']!='pray'
         and p['id']!=(w.get('visit') or {}).get('id') and W.age_years(w,p)>=16
         and p['job'] not in ('神学家','史学家','伐木工','猎人','木匠','工匠','抄书人') and not W.is_sick(w,p)]

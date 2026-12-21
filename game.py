@@ -60,11 +60,11 @@ class Game:
             with open(self.world_path, 'r', encoding='utf-8') as f:
                 data = json.load(f)
             w = data.get('world')
-            if isinstance(w, dict) and w.get('people') and w.get('map'):
-                if w.get('saveVersion')!=80:
-                    backup=self.world_path.with_name('world.before-0.8.json')
+            if isinstance(w, dict) and isinstance(w.get('people'),list) and w.get('map'):
+                if w.get('saveVersion')!=90:
+                    backup=self.world_path.with_name('world.before-0.9.json')
                     if not backup.exists():shutil.copyfile(self.world_path,backup)
-                if w.get('saveVersion') not in (60,70,80):
+                if w.get('saveVersion') not in (60,70,80,90):
                     backup=self.world_path.with_name('world.before-0.6.json')
                     if not backup.exists():
                         shutil.copyfile(self.world_path,backup)
@@ -76,7 +76,7 @@ class Game:
     def _save(self):
         if not self.world:
             return
-        self.world['saveVersion']=80
+        self.world['saveVersion']=90
         tmp = self.world_path.with_suffix('.tmp')
         with open(tmp, 'w', encoding='utf-8') as f:
             json.dump({'world': self.world, 'rev': self.rev}, f, ensure_ascii=False)
@@ -327,6 +327,8 @@ class Game:
         w = world.create_world(secrets.randbits(32), mode, names)
         souls.setup(w,body)
         town.init(w,body)
+        import legacy
+        legacy.setup(w,body)
         mortal.begin(w,body)
         self._acc = 0.0
         self.world = w

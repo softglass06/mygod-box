@@ -413,3 +413,4 @@ textarea.text-input{resize:vertical;min-height:74px;line-height:1.6}
 .observeOnly #lens .quietReturn{display:block;width:auto;padding:0 10px}
 @media(min-width:1200px){#hud .brand{display:block}#hud .ledger small{display:inline}}
 @media(max-width:1200px){#hud .hud-right{overflow:visible}#hud .faith-rate{display:none}}
+.lineage{display:flex;flex-wrap:wrap;justify-content:center;gap:12px;color:#d9c89e;font-size:13px;margin:12px auto;max-width:760px}.lineage input{width:54px;padding:7px;border:1px solid #ffffff38;border-radius:5px;background:#141922;color:#ede0c2}.lineage small{flex-basis:100%;text-align:center;color:#aab4bd}.ancestry{font-size:13px;line-height:1.8;margin:10px 0;color:#d5bf8b}.ancestry summary{cursor:pointer}

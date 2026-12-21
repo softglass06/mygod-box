@@ -95,6 +95,8 @@ INITIAL_POS = [(20.0, 11.0), (22.0, 11.0), (19.5, 14.0), (22.5, 14.0)]
 # ----------------------------------------------------------------------------
 # 建图
 # ----------------------------------------------------------------------------
+import legacy
+
 def _tiles(w):
     return w['map']['tiles']
 
@@ -297,7 +299,7 @@ def upgrade(w):
             larger['tiles'][y][:len(row)] = row
         w['map'] = larger
         refresh_forage(w)
-    if w.get('saveVersion') not in (51,60,70,80):migrate_names(w)
+    if w.get('saveVersion') not in (51,60,70,80,90):migrate_names(w)
     w.setdefault('weather', {})
     for k in ('rain_until', 'flood_until', 'drought_until', 'plague_until'):
         w['weather'].setdefault(k, 0)
@@ -324,6 +326,7 @@ def upgrade(w):
     for pr in w.get('prayers', []):
         pr.setdefault('kind', 'peace')
         pr.setdefault('about', None)
+    legacy.setup(w)
     return w
 
 
@@ -438,16 +441,25 @@ def advance_day(w):
 
     w['fx'] = [f for f in w['fx'] if f['until'] >= d]
 
+    s=w.get('legacy')
+    if s:
+        legacy.daily(w,d,rnd,alive)
+        if w['stockpile']<len(alive)*2 and d%3==0:
+            gathered=sum(1 for a in alive if age_years(w,a)>=10 and not is_sick(w,a) and a['state']!='pray')*[3,2,1,0][s['hard']]
+            w['stockpile']+=gathered
+            s['gather']+=gathered
     # 1. 吃饭
     demand = sum(0.6 if age_years(w, p) < 16 else 1.0 for p in alive)
+    if s:s['eaten']=round(s['eaten']+min(demand,w['stockpile']),1)
     if w['stockpile'] >= demand:
         w['stockpile'] = round(w['stockpile'] - demand, 1)
         for p in alive:
             p['hunger'] = max(0.0, p['hunger'] - 9)
     else:
+        deficit=5-14*w['stockpile']/demand if s else 5
         w['stockpile'] = 0.0
         for p in alive:
-            p['hunger'] = min(100.0, p['hunger'] + 5)
+            p['hunger'] = round(max(0,min(100.0, p['hunger'] + deficit)),1)
 
     # 2. 祈祷：过期、触发
     for p in alive:
@@ -481,8 +493,9 @@ def advance_day(w):
     busy=encounters.play(w,d,rnd)
     import land
     busy.update(p['id'] for p in alive_people(w) if p.get('madUntil',0)>d)
-    land.step(w,d,busy)
-    town.step(w,d,busy)
+    if not s or w['stockpile']>len(alive)*3:
+        land.step(w,d,busy)
+        town.step(w,d,busy)
     import wild
     wild.step(w,d,busy)
     # 3. 行动与移动
@@ -517,14 +530,14 @@ def advance_day(w):
             continue
         acc = (0.00006 if p['watched'] else 0.0003) * (0.25 if has_med else 1.0) * (0.6 if care_med else 1.0)
         # 日常互动次数不应改变同一人物在同一日的意外抽签。
-        if random.Random(f"{w['seed']}:{d}:{p['id']}:accident").random() < acc:
+        if random.Random(f"{w['seed']}:{d}:{p['id']}:accident").random() < acc*([.04,.12,.45,1][s['hard']] if s else 1):
             kill(w, p, d, '意外离世', rnd)
             continue
         if p['hunger'] >= 100:
             kill(w, p, d, '死于饥饿', rnd)
             continue
         if age >= 16 and p.get('job') == '孩童':
-            p['job'] = rnd.choice(['农人', '渔人', '木匠', '草医', '抄书人', '猎人'])
+            p['job'] = (p.get('trade') or '采集者') if s else rnd.choice(['农人', '渔人', '木匠', '草医', '抄书人', '猎人'])
             add_memory(p, d, f"我长大了，开始学着做一名{p['job']}。")
 
     # 6. 信仰、神力、蒸汽灵感、职业与非凡
@@ -537,9 +550,8 @@ def advance_day(w):
         if p['hunger'] >= 60:
             p['faith'] = max(0.0, p['faith'] - 0.15)
         p['mood'] = mood_of(w, p, d)
-        # 蒸汽水车：每日 +2 存粮
-        if has_invention(w, '水车'):
-            w['stockpile'] = min(500.0, round(w['stockpile'] + 2, 1))
+    if alive and has_invention(w,'水车'):
+        w['stockpile']+=2
     rate = sum((p['faith'] / 100.0) * 0.2 for p in alive) + 0.6 * len(w['altars']) + faith_bonus(w)
     w['faith_rate'] = round(rate, 3)
     if w['mode'] == 'faith':
@@ -547,9 +559,10 @@ def advance_day(w):
     w['year'] = 1 + (d - 1) // YEAR_DAYS
 
     # 7. 蒸汽造物与职业发展
-    w['steam']['insight'] = round(w['steam']['insight'] + steam_rate(w), 2)
-    check_inventions(w, d, rnd)
-    development(w, d, rnd)
+    if not s or s['progress']>=200*s['pace']:
+        w['steam']['insight'] = round(w['steam']['insight'] + steam_rate(w), 2)
+        check_inventions(w, d, rnd)
+    if not s or s['progress']>=100*s['pace']:development(w, d, rnd)
     souls.daily(w,d)
 
     # 7.5 若求缘的对象已经真心爱上了祈祷者，这份祈祷自然应验
@@ -901,6 +914,8 @@ def arrive(w, p, d, rnd):
 
 def forage_gain(w, p, d):
     gain = 8
+    if 'legacy' in w:
+        gain=[12,10,8,7][w['legacy']['hard']]+[0,1,2,-3][legacy.season(d)]
     if has_invention(w, '织机'):
         gain += 1
     ab = p.get('abilities', [])
@@ -917,7 +932,8 @@ def resolve_acting(w, p, d, rnd):
     task = p.get('task')
     if task == 'forage':
         gain = forage_gain(w, p, d)
-        w['stockpile'] = min(500.0, round(w['stockpile'] + gain, 1))
+        w['stockpile'] = round(w['stockpile'] + gain, 1)
+        if 'legacy' in w:w['legacy']['gather']+=gain
         p['hunger'] = max(0.0, p['hunger'] - 4)
     elif task in ('chat', 'partner'):
         q = by_id(w, p.get('with'))
@@ -927,7 +943,7 @@ def resolve_acting(w, p, d, rnd):
                 rv = a['rel'].setdefault(b['id'], {'love': 0.0, 'trust': 0.0, 'hate': 0.0})
                 rv['love'] = min(100.0, rv['love'] + base)
                 rv['trust'] = min(100.0, rv['trust'] + 0.3)
-            if not p['partner'] and not q['partner'] and not any(x.get('avatar') or x.get('choice') or x.get('avoid')==y['id'] for x,y in ((p,q),(q,p))):
+            if legacy.allowed(w,p,q) and not p['partner'] and not q['partner'] and not any(x.get('avatar') or x.get('choice') or x.get('avoid')==y['id'] for x,y in ((p,q),(q,p))):
                 if age_years(w, p) >= 18 and age_years(w, q) >= 18:
                     if p['rel'][q['id']]['love'] >= 70 and q['rel'][p['id']]['love'] >= 70 \
                             and p['rel'][q['id']]['trust'] >= 40 and q['rel'][p['id']]['trust'] >= 40:
@@ -946,6 +962,10 @@ def choose_action(w, p, d, rnd):
     camp_x, camp_y = CAMP
     age = age_years(w, p)
     if age < 16:
+        master=by_id(w,p.get('master') or p.get('guardian'))
+        if master and master['alive'] and rnd.random()<.4:
+            set_go(p,'wander',*_approach_tile(w,p,master))
+            return
         for _ in range(10):
             x = int(round(p['x'])) + rnd.randint(-3, 3)
             y = int(round(p['y'])) + rnd.randint(-2, 2)
@@ -955,6 +975,15 @@ def choose_action(w, p, d, rnd):
         p['state'] = 'idle'
         return
 
+    if p.get('suitor') and not p['partner'] and rnd.random()<.2:
+        q=by_id(w,p['suitor'])
+        if q and q['alive'] and not q['partner']:
+            set_go(p,'chat',*_approach_tile(w,p,q),q['id'])
+            return
+    if 'legacy' in w and w['stockpile']<len(alive_people(w))*3 and w['forage_spots']:
+        spot=min(w['forage_spots'],key=lambda t:abs(t[0]-p['x'])+abs(t[1]-p['y']))
+        set_go(p,'forage',*spot)
+        return
     if p.get('destined') and rnd.random()<0.35:
         q=by_id(w,p['destined'])
         if q and q['alive']:
@@ -1072,9 +1101,12 @@ def social_day(w, d, rnd):
             continue
         if age_years(w, p) > 45 or age_years(w, q) > 45:
             continue
-        if len(alive) >= max(16, int(w['stockpile']//10))+sum(8 if a['wonder'] else 4 for a in w.get('town',{}).get('sites',[]) if a['kind']=='民居' and a['hp']):
+        if 'legacy' in w and (d%60 or sum(age_years(w,a)<16 for a in alive)>=max(6,len(alive)*.35) or len(alive)>=36+min(36,len(w['legacy']['fields']))):continue
+        if 'legacy' not in w and len(alive) >= max(16, int(w['stockpile']//10))+sum(8 if a['wonder'] else 4 for a in w.get('town',{}).get('sites',[]) if a['kind']=='民居' and a['hp']):
             continue
-        if d % YEAR_DAYS == 0 and rnd.random() < 0.42:
+        if 'legacy' in w and (not legacy.allowed(w,p,q) or p['sex']==q['sex'] or d-p.get('lastBirth',-999)<120 or d-q.get('lastBirth',-999)<120 or max(p['hunger'],q['hunger'])>45):continue
+        if d % YEAR_DAYS == 0 and rnd.random() < ((.32 if len(alive)<24 else .19) if 'legacy' in w else .42):
+            p['lastBirth']=q['lastBirth']=d
             child = spawn_child(w, p, q, d, rnd)
             if child:
                 alive.append(child)
@@ -1092,6 +1124,9 @@ def spawn_child(w, father, mother, d, rnd):
     nm = wild.name(w,rnd,used,surname)
     pid = 'p' + str(_nid(w))
     sex = rnd.choice(['m', 'f'])
+    if 'legacy' in w:
+        balance=sum(1 if a['sex']=='m' else -1 for a in alive_people(w) if age_years(w,a)<20)
+        if abs(balance)>=3 and rnd.random()<.8:sex='f' if balance>0 else 'm'
     traits = rnd.choice([
         ('安静', '不爱说话，喜欢坐在门槛上看河'),
         ('爱笑', '一点小事就能笑出声'),
@@ -1109,6 +1144,9 @@ def spawn_child(w, father, mother, d, rnd):
         q['rel'].setdefault(pid, {'love': 0.0, 'trust': 0.0, 'hate': 0.0})
     p['rel'][father['id']] = {'love': 62.0, 'trust': 55.0, 'hate': 0.0}
     p['rel'][mother['id']] = {'love': 62.0, 'trust': 55.0, 'hate': 0.0}
+    if 'legacy' in w:
+        legacy.traits(w,p)
+        if w['legacy']['kin']=='risk' and legacy.close(father,mother) and rnd.random()<.35:p['lifespan']//=2
     w['people'].append(p)
     add_memory(father, d, f'我们的孩子{boy_girl(sex)}取名{nm}。')
     add_memory(mother, d, f'我们的孩子{boy_girl(sex)}取名{nm}。')
@@ -1133,6 +1171,7 @@ def kill(w, p, d, cause, rnd=None,confirmed=False):
     p.pop('slayer',None)
     p.pop('beastKiller',None)
     p['alive'] = False
+    legacy.inherit(w,p)
     p['died_day'] = d
     p['cause'] = cause
     p['state'] = 'idle'
@@ -1363,7 +1402,7 @@ def do_dream(w, p, message, d):
 
 
 def do_harvest(w, d):
-    w['stockpile'] = min(500.0, round(w['stockpile'] + 38, 1))
+    w['stockpile'] = round(w['stockpile'] + 38, 1)
     for p in alive_people(w):
         p['faith'] = min(100.0, p['faith'] + 3)
     add_notice(w, 'miracle', '田里一夜之间结满了沉甸甸的穗子。')
@@ -1374,7 +1413,7 @@ def do_harvest(w, d):
 
 def do_rain(w, d):
     w['weather']['rain_until'] = d + 20
-    w['stockpile'] = min(500.0, round(w['stockpile'] + 14, 1))
+    w['stockpile'] = round(w['stockpile'] + 14, 1)
     for p in alive_people(w):
         p['faith'] = min(100.0, p['faith'] + 2)
         p['mood'] = '安宁'
@@ -1887,13 +1926,14 @@ def activity_text(w, p):
     return '站在营地边出神'
 
 
-def person_view(w, p):
+def person_view(w, p, index=None):
     import souls
     alive = p['alive']
     partner = by_id(w, p['partner']) if p.get('partner') else None
     rels = []
     for oid, rv in p['rel'].items():
-        q = by_id(w, oid)
+        q = index.get(oid) if index else by_id(w, oid)
+        if index and len(index)>100 and not any(rv.values()) and oid!=p['partner']:continue
         if not q:
             continue
         rels.append({'pid': oid, 'name': q['name'], 'love': round(rv['love'], 0), 'trust': round(rv['trust'], 0),
@@ -1915,6 +1955,7 @@ def person_view(w, p):
     return {
         'id': p['id'], 'name': p['name'], 'sex': p['sex'], 'alive': alive,
         'x': p['x'], 'y': p['y'], 'age': display_age(w, p),
+        'heritage':legacy.profile(w,p),
         'isChild': age_years(w, p) < 16,
         'traits': p['traits'], 'job': p.get('job', ''), 'mood': p['mood'],
         'hunger': round(p['hunger'], 0), 'faith': round(p['faith'], 0),
@@ -1960,12 +2001,14 @@ def prayer_entries(w):
 
 
 def snapshot(w):
+    index={p['id']:p for p in w['people']}
     import town
     weather = w.get('weather', {})
     steam = w.get('steam', {'insight': 0, 'inventions': []})
     inv_names = {x['key'] for x in steam.get('inventions', [])}
     next_spec = next((s for s in STEAM if s['key'] not in inv_names), None)
     return {
+        'legacy':legacy.summary(w),
         'returnNews':w.get('returnNews'),'wild':__import__('wild').init(w),'town':town.view(w),'danger':w.get('danger',[]),'letters':w.get('letters',[]),
         'visit':w.get('visit'), 'origin':w.get('origin','create'), 'sleepers':[{'id':p['id'],'name':p['name']} for p in w.get('sleepers',[])],
         'day': w['day'], 'year': 1 + (w['day'] - 1) // YEAR_DAYS,
@@ -1980,11 +2023,11 @@ def snapshot(w):
                     'drought_until': weather.get('drought_until', 0),
                     'plague_until': weather.get('plague_until', 0)},
         'steam': {'insight': round(steam.get('insight', 0.0), 1),
-                  'rate': steam_rate(w),
+                  'rate': steam_rate(w) if not w.get('legacy') or w['legacy']['progress']>=200*w['legacy']['pace'] else 0,
                   'inventions': steam.get('inventions', []),
                   'next': ({'name': next_spec['name'], 'need': next_spec['need'], 'desc': next_spec['desc']}
                            if next_spec else None)},
-        'people': [person_view(w, p) for p in w['people']],
+        'people': [person_view(w, p,index) for p in w['people']],
         'silent':w.get('silent',False),'prayers': prayer_entries(w),
         'notices': w['notices'][-12:],
         'fx': [f for f in w['fx'] if f['until'] >= w['day']],
