@@ -37,6 +37,9 @@ def habitat(w,a,r):
 
 def family_loss(w,a,hunter,r):
     z=w['wild']
+    import beastfolk
+    beastfolk.harm(w,a,hunter,True)
+    if z.get('clans',{}).get(a['pack'],{}).get('name'):return
     deaths=z.setdefault('packDeaths',Counter())
     key=a['pack']
     deaths[key]=deaths.get(key,0)+1
@@ -181,6 +184,8 @@ def ecology(w,d,r):
     z=w['wild']
     beasts=[a for a in z['animals'] if a.get('species')]
     learn(w,beasts,d)
+    import beastfolk
+    beastfolk.step(w,beasts,d,r)
     counts=Counter(z['spirits'].values())
     people=[p for p in W.alive_people(w) if counts[p['id']]]
     hunted=z.get('hunt',{}).get('target')
@@ -205,17 +210,18 @@ def ecology(w,d,r):
                     if not w.get('danger'):p.pop('beastKiller',None)
             a.pop('vengeance')
         available.append(a)
-    if d%60==0 and d>=180 and len(available)>=2 and not z['raiders']:
+    feral=[a for a in available if not z.get('clans',{}).get(a['pack'],{}).get('name')]
+    if d%60==0 and d>=180 and len(feral)>=2 and not z['raiders']:
         if d>=z.get('truce',0) and (max(z['losses'].values(),default=0)>=3 or sum(counts[p['id']] for p in people)>=len(z['spirits'])*.3):
             target=max(people or W.alive_people(w),key=lambda p:counts[p['id']],default=None)
             if target:
-                z['raiders']=[a['id'] for a in sorted(available,key=lambda a:distance(a,target))[:4]]
+                z['raiders']=[a['id'] for a in sorted(feral,key=lambda a:distance(a,target))[:4]]
                 import souls
                 souls.spotlight(w,target,'围攻','兽群正在集结，目标是'+target['name']+'。')
                 z.update(victim=target['id'],siegeEnd=d+2*w['map']['w'])
                 note(w,'兽群向河湾集结，盯上了'+target['name']+'。',target)
         if not z['raiders'] and len(available)>2:
-            a=r.choice(available)
+            a=r.choice(feral)
             b=min((q for q in available if q['pack']!=a['pack'] and (a['flying'] or not q['flying'])),key=lambda q:distance(a,q),default=None)
             if b:a['prey']=b['id']
     if z['raiders']:

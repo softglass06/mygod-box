@@ -3,6 +3,7 @@ import random
 import world as W
 import land
 import ecology as E
+import beastfolk
 import incarnation as I
 
 def name(w,rng,used,parent=''):
@@ -123,7 +124,11 @@ def step(w,d,busy):
         for owner in people:
             fire,water,wind,earth,storm=[E.rank(z,owner,e) for e in '火水风土雷']
             w['stockpile']+=water*2+fire
-            w['steam']['insight']+=storm*2+max(0,fire-1)
+            lore=owner.get('beastLore',[])
+            w['steam']['insight']+=storm*2+max(0,fire-1)+int('观雷' in lore)
+            if '熏肉' in lore and z['meat'] and d%30==0:
+                z['meat']-=1
+                w['stockpile']+=3
             if earth:owner['stoneUntil']=d+earth*2
             if wind:owner['hunger']=max(0,owner['hunger']-wind*3)
             if fire and d%60==0:
@@ -148,7 +153,7 @@ def step(w,d,busy):
     hunt=z.get('hunt')
     for a in animals:
         if a.get('vengeance') or a.get('flee',0)>d or a.get('prey') or a['id'] in z['raiders'] or (hunt and hunt['target']==a['id']):continue
-        if d%3:continue
+        if d%3 or z.get('clans',{}).get(a.get('pack'),{}).get('name'):continue
         dx,dy=r.choice([(1,0),(-1,0),(0,1),(0,-1)])
         x,y=a['x']+dx,a['y']+dy
         if W.walkable(w,x,y) or (a.get('flying') and 0<=x<w['map']['w'] and 0<=y<w['map']['h']):a.update(x=x,y=y)
@@ -165,7 +170,7 @@ def step(w,d,busy):
     free=[p for p in adults if p['id'] not in busy and p['state']!='pray']
     if not hunt and d%24==0 and free and w['stockpile']>12:
         choices=[a for a in animals if a['id'] not in spirits.values() or (d>=180 and len(free)>=2)]
-        choices=[a for a in choices if a['id'] not in z['raiders'] and (not a.get('flying') or z['bows']) and any(E.distance(p,a)<=24 for p in free)]
+        choices=[a for a in choices if not beastfolk.protected(z,a,d) and a['id'] not in z['raiders'] and (not a.get('flying') or z['bows']) and any(E.distance(p,a)<=24 for p in free)]
         if z['meat']>=max(12,len(people)*3) and z['herd']>=2:
             choices=[a for a in choices if a.get('species') and d%120==0]
         if not choices:return
@@ -177,7 +182,7 @@ def step(w,d,busy):
         hunt=z['hunt']=dict(target=a['id'],party=[p['id'] for p in party],until=d+26)
     if not hunt:return
     a=next((b for b in animals if b['id']==hunt['target']),None)
-    if not a or (a.get('flying') and not z['bows']):
+    if not a or beastfolk.protected(z,a,d) or (a.get('flying') and not z['bows']):
         z.pop('hunt')
         return
     party=[p for p in free if p['id'] in hunt['party']]
@@ -201,7 +206,7 @@ def step(w,d,busy):
                    if abs(x-a['x'])+abs(y-a['y'])<=7 and W.walkable(w,x,y)}
         path=land.route(w,p,goals)
         if path and path[1]:
-            stride=max(1+E.rank(z,p,'风'),E.rank(z,p,'雷')*3)
+            stride=max(1+int('识踪' in p.get('beastLore',[]))+E.rank(z,p,'风'),E.rank(z,p,'雷')*3)
             p['x'],p['y']=path[1][min(len(path[1]),stride)-1]
         ready=False
     if not ready:return
@@ -218,6 +223,7 @@ def step(w,d,busy):
         if r.random()>chance:
             a['hp']=max(1,a['hp']-1)
             q=r.choice(party)
+            beastfolk.harm(w,a,q,False)
             record(w,a['kind']+'反扑，'+q['name']+'未能捕获它。',q)
             if r.random()<.055:W.kill(w,q,d,'被'+a['kind']+'反杀',r)
             else:q['hunger']=min(95,q['hunger']+20)

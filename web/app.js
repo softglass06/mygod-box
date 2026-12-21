@@ -488,6 +488,7 @@ function cardHtml(p) {
   const alive = p.alive;
   const job = p.job || '无业';
   const tags = elements(p.id).map(t=>'<span class="tag gold">'+t+'</span>');
+  if(p.beastLore?.length)tags.push('<span class="tag teal">兽族传授 · '+esc(p.beastLore.join('、'))+'</span>');
   if(p.meatDays>30)tags.push('<span class="tag sick">营养不良 · '+p.meatDays+' 日无肉</span>');
   if(p.mandate)tags.push('<span class="tag gold">代行 · '+esc(p.mandate)+'</span>');
   if(p.madUntil>S.day)tags.push('<span class="tag sick">疯乱 · 剩余 '+(p.madUntil-S.day)+' 日</span>');
@@ -2397,6 +2398,16 @@ function drawFauna(g,r){
     const [x,y]=S.town.mine,angle=Math.sin(performance.now()/85);
     g.save();g.translate(x*T+16,y*T+17);g.rotate(angle);r(-2,-21,4,23,'#80552b');r(-10,-23,20,5,'#dae1ed');g.restore()
  }
+ for(const c of Object.values(z.clans||{})){
+   if(!c.home||!z.animals.some(a=>a.id===c.chief))continue;
+   g.save();g.translate(c.home[0]*T,c.home[1]*T);
+   const hue=c.war?'#ff785f':c.trust>=2?'#8de3cd':'#f2ce83';
+   r(-2,20,36,8,'#17283166');r(4,9,23,16,'#684939');r(11,14,8,11,'#302c32');
+   for(let i=0;i<5;i++)r(12-i*3,-3+i*3,7+i*6,3,i===4?'#62442b':hue);
+   r(26,-11,2,34,'#503c2c');r(28,-11,12,8,hue);
+   for(let i=0;i<c.level;i++)r(29+i*3,-9,2,4,'#2a3837');
+   g.restore()
+ }
  const animals=z.animals.concat(Array.from({length:z.herd},(_,i)=>({kind:'羊',x:19+i%3,y:15+Math.floor(i/3)})));
  for(const a of animals){
   const sheep=a.kind==='羊',deer=a.kind.includes('鹿'),magic=Object.values(z.spirits).includes(a.id);
@@ -2406,6 +2417,12 @@ function drawFauna(g,r){
     const color={水:'#71dcff',火:'#ff8548',土:'#efc074',雷:'#c1a3ff',风:'#93f4c2'}[a.element];
     g.strokeStyle=color;g.lineWidth=2;g.beginPath();g.ellipse(15,25,17,7,0,0,Math.PI*2);g.stroke();
     if(z.clans?.[a.pack]?.arts.length){r(14,-12,3,9,color);r(11,-9,9,3,color)}
+  }
+  if(a.mind&&z.clans?.[a.pack]?.chief===a.id){
+    g.save();g.font='bold 12px sans-serif';g.textAlign='center';g.lineWidth=3;
+    g.strokeStyle='#182520';g.fillStyle='#ffe3a2';
+    const y=a.flying?-36:-18;
+    g.strokeText(a.mind.name,15,y);g.fillText(a.mind.name,15,y);g.restore()
   }
   if(a.hp<a.maxHp){r(4,-7,24,3,'#472625');r(4,-7,Math.ceil(24*a.hp/a.maxHp),3,'#df7554')}
   if(a.vengeance||z.raiders.includes(a.id)){r(14,-15,4,8,'#f34');r(14,-5,4,3,'#f34')}
@@ -2494,6 +2511,17 @@ Object.assign(ACTIONS,{
    pauseWorld();
    const z=S.wild, clans=z.clans||{};
    const info={水:'共疗 · 每季为受伤同族恢复一点生命',火:'合猎 · 五格内有同族时伤害增加一点',风:'巡游 · 追猎时多走一步',土:'筑巢 · 兽群争斗时减伤一点，至少受到一点伤害',雷:'疾袭 · 主动出击时胜算提高'};
+   const records=Object.entries(clans).filter(([,c])=>c.name).sort((a,b)=>Number(!!b[1].war)-Number(!!a[1].war)).map(([id,c])=>{
+     const kin=z.animals.filter(a=>a.pack===id), chief=kin.find(a=>a.id===c.chief), m=chief?.mind;
+     const state=!kin.length?'消亡':c.war?'交战':c.peace>S.day?'休战':c.policy;
+     const portrait=m?['好奇','亲和','勇气'].map((t,i)=>t+' '+m.born[i]+' → '+m.traits[i]).join('　'):'';
+     const history=c.memory.slice().reverse().map(([d,t])=>'<p>第 '+d+' 日　'+esc(t)+'</p>').join('');
+     return '<details class="council" '+(c.war?'open':'')+'><summary>'+esc(c.name)+'　'+esc(c.path)+' · '+esc(state)+'　'+kin.length+' 只</summary>'+
+       '<p>族地 ('+c.home.join(', ')+')　'+['营地','粮仓','议事厅','传习所'][c.level]+'　储肉 '+c.stores+'　木材 '+c.timber+'</p>'+
+       '<p>开智 '+kin.filter(a=>a.mind).length+' 位　主持者 '+esc(m?.name||'暂缺')+'　'+portrait+'</p>'+
+       '<p>人族关系 '+c.trust+'　'+['尚未通言','手势往来','能互致问候'][c.words]+'　成交 '+c.deals+' 次　'+(c.craft?'已学储粮':'')+'</p>'+
+       '<p>'+esc(c.reason)+'</p>'+history+'</details>'
+   });
    const rows=Object.entries(info).map(([k,v])=>{
      const kin=z.animals.filter(a=>a.species&&a.id.startsWith(k));
      const groups=[...new Set(kin.map(a=>a.pack))].map(id=>{
@@ -2502,7 +2530,7 @@ Object.assign(ACTIONS,{
      });
      return '<article class="missive"><b>'+k+'　'+v+'</b>'+ (groups.join('')||'<p>已无族群</p>')+'</article>'
    });
-   panel('山海兽谱',rows.join(''),'同族至少两只，每年从现有成员的主元素中领悟一门新技艺。')
+   panel('山海兽谱',(records.join('')||'<p>还没有兽族开智。共同生活、聚合与受伤都可能促成觉醒。</p>')+'<h3>五系技艺</h3>'+rows.join(''),'展开族名查看经历与选择 · 金旗为族地，青旗表示友好，红旗表示交战')
  },
  moreWorld(){
  pauseWorld();panel('万象','<div class="realm"><button data-act="roster">众生</button><button data-act="civ">文明</button><button data-act="packs">兽族</button><button data-act="settings">设置</button></div><button class="path" data-act="town">营建 · 村庄与奇观</button><button class="path" data-act="ledger">账簿 · 资源与元素</button><button class="path" data-act="relics">万物有灵 · 遗匣与封存</button><button class="path" data-act="bubbleSwitch">'+(quietBubbles?'显示':'隐藏')+'村民对白</button><button class="path" data-act="observeOnly">静观世界 · Tab 返回</button><h3>暂离人间</h3><p>时间会真实推进并保存，遇到注视者的致命危机会提前返回。</p>'+choices([10,50,100].map(n=>[n,'离去 '+n+' 年','推进 '+n*60+' 日']),'away'))

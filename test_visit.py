@@ -164,6 +164,17 @@ class Visit(unittest.TestCase):
     def test_woods(self):
         s=self.cast(action='terraform',shape='育林',tile=[28,12])
         mark=s['land']['marks'][0]
+        import land
+        from unittest.mock import patch
+        logged=[]
+        original=land.step
+        def measure(w,d,busy):
+            before=w.get('wood',0)
+            original(w,d,busy)
+            logged.append(w.get('wood',0)-before)
+        instrument=patch.object(land,'step',measure)
+        instrument.start()
+        self.addCleanup(instrument.stop)
         for policy in ['守护','荒野','采伐']:
             self.call('land',dict(op='policy',id=mark['id'],policy=policy))
             for _ in range(80):world.advance_day(self.w)
@@ -171,7 +182,9 @@ class Visit(unittest.TestCase):
             if policy=='采伐':self.assertLess(remaining,len(mark['cells']))
             else:self.assertEqual(remaining,len(mark['cells']))
         self.assertTrue(any(p['job']=='伐木工' for p in self.w['people']))
-        self.assertGreaterEqual(self.w['wood'],12)
+        # 记录实际采伐，避免同期营建或互市消耗干扰产量。
+        self.assertGreaterEqual(sum(logged),12)
+        self.assertGreaterEqual(self.w['wood'],0)
 
     def test_overlapping_land(self):
         before=world.tile_at(self.w,30,18)

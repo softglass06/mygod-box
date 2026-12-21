@@ -300,7 +300,7 @@ def upgrade(w):
     recorded={e['id'] for e in w.get('archive',[]) if e['kind']=='人物'}
     for e in w.get('letters',[]):
         if e['kind'] in ('荐','大事') and not e.get('topic','').startswith('愿'):
-            e['urgent']=e.get('topic') in ('围攻','兽群复仇')
+            e['urgent']=e.get('topic') in ('围攻','兽群复仇','兽族宣战')
             if e['id'] not in recorded:
                 p=by_id(w,e['pid'])
                 w.setdefault('archive',[]).append(dict(e,kind='人物',name=p['name'] if p else '佚名'))
@@ -935,6 +935,7 @@ def forage_gain(w, p, d):
     gain = 8
     if 'legacy' in w:
         gain=[12,10,8,7][w['legacy']['hard']]+[0,1,2,-3][legacy.season(d)]
+    gain += sum(k in p.get('beastLore',[]) for k in ('辨泉','培土'))
     if has_invention(w, '织机'):
         gain += 1
     ab = p.get('abilities', [])
@@ -1990,7 +1991,7 @@ def person_view(w, p, index=None):
         'watched': p['watched'],
         'abilities': p.get('abilities', []),
         'abilitySrc': p.get('ability_src', {}),
-        'meatDays':p.get('meatDays',0),'madUntil':p.get('madUntil',0),'pathElement':p.get('pathElement'),'familyText':souls.family(w,p),'ideas':p.get('ideas',[]),'shield':p.get('shield',0),'plan':p.get('plan'),'awareWatch':p.get('awareWatch'),'epitaph':p.get('epitaph'),'mined':p.get('mined',0),
+        'beastLore':p.get('beastLore',[]),'meatDays':p.get('meatDays',0),'madUntil':p.get('madUntil',0),'pathElement':p.get('pathElement'),'familyText':souls.family(w,p),'ideas':p.get('ideas',[]),'shield':p.get('shield',0),'plan':p.get('plan'),'awareWatch':p.get('awareWatch'),'epitaph':p.get('epitaph'),'mined':p.get('mined',0),
         'cuts':p.get('cuts',0),'speech':p.get('speech'), 'echo':p.get('echo'),
         'twists': twists, 'rel': rels,
         'memory': p['memory'][-8:],

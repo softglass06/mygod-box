@@ -437,3 +437,7 @@ textarea.text-input{resize:vertical;min-height:74px;line-height:1.6}
 .game:has(#card:not([hidden])) #divine{left:12px;right:auto}
 .game:has(#card:not([hidden])) #omens{right:360px}
 @media(max-width:800px){.game:has(#card:not([hidden])) #divine{top:6px;transform:none;display:flex}.game:has(#card:not([hidden])) #omens{right:6px}}
+.council{border-bottom:1px solid #bda77940;padding:10px 4px}
+.council summary{color:#e9ce98;cursor:pointer;padding:5px}
+.council[open]{background:#16313675;padding:12px}
+.council p{line-height:1.6;font-size:13px;color:#c1d5cb}

@@ -92,7 +92,7 @@ def record_split(p,q):
 def spotlight(w,p,kind,text):
     if not p or not p['alive']:return
     letters=w.setdefault('letters',[])
-    urgent=kind in ('围攻','兽群复仇')
+    urgent=kind in ('围攻','兽群复仇','兽族宣战')
     if any(e['pid']==p['id'] and e['text']==text for e in letters):return
     e=dict(id=W._nid(w),pid=p['id'],name=p['name'],kind='大事',topic=kind,
            day=w['day'],text=text,urgent=urgent)
