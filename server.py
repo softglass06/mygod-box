@@ -6,6 +6,7 @@
 可选参数：--port 19742 --no-browser --data <存档目录>
 """
 import argparse
+import hashlib
 import errno
 import http.client
 import time
@@ -41,6 +42,17 @@ ASSETS = {
 ACTIONS = {'story','land','probe','silence','archive','enter','leave','walk','talk','journal','start', 'reset', 'speed', 'config', 'decree', 'intent', 'answer', 'confirm', 'cancel', 'watch', 'monologue'}
 
 
+# 进程启动时缓存标识，磁盘上的程序被更新后仍能识别旧进程。
+def build_id():
+    files=[Path(sys.executable)] if getattr(sys,'frozen',False) else [
+        *sorted(Path(__file__).parent.glob('*.py')),WEB/'app.js',WEB/'ui.css',WEB/'index.html']
+    digest=hashlib.sha256()
+    for file in files:
+        digest.update(file.read_bytes())
+    return digest.hexdigest()[:20]
+
+BUILD=build_id()
+
 class Handler(BaseHTTPRequestHandler):
     server_version = 'ShenShuoSandbox'
 
@@ -55,6 +67,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(code)
         self.send_header('Content-Type', content + '; charset=utf-8')
         self.send_header('Content-Length', str(len(data)))
+        self.send_header('X-Shenshuo-Build',BUILD)
         self.send_header('Cache-Control', 'no-store')
         self.send_header('X-Content-Type-Options', 'nosniff')
         self.send_header('Referrer-Policy', 'no-referrer')
@@ -136,6 +149,15 @@ class LocalServer(ThreadingHTTPServer):
             super().server_close()
 
 
+def same_build(port):
+    conn=http.client.HTTPConnection('127.0.0.1',port,timeout=2)
+    try:
+        conn.request('GET','/')
+        response=conn.getresponse()
+        return response.getheader('X-Shenshuo-Build')==BUILD
+    finally:
+        conn.close()
+
 def identify(port):
     """只检查本机服务标识，兼容没有实例锁的旧版。"""
     conn = http.client.HTTPConnection('127.0.0.1', port, timeout=1)
@@ -176,11 +198,15 @@ def launch(args, directory):
                 try:
                     port = int((Path(directory) / 'session.port').read_text('ascii'))
                     if 0 < port <= 65535 and identify(port):
-                        return reopen(args, port)
+                        if same_build(port):
+                            return reopen(args, port)
+                        break
                 except (OSError, ValueError):
                     pass
                 time.sleep(0.15)
-            raise OSError('这个世界正在另一个进程中运行，暂时没有响应。请稍后再试。')
+            else:
+                raise OSError('这个世界正在另一个进程中运行，暂时没有响应。请稍后再试。')
+            raise OSError('后台仍在运行另一版本。请在原游戏的设置中保存并退出，再启动新版。仅关闭网页不会退出游戏。')
         try:
             srv = LocalServer(args.port, directory)
         except OSError as exc:
@@ -192,7 +218,7 @@ def launch(args, directory):
                     import ctypes
                     ctypes.windll.user32.MessageBoxW(None,
                         '旧版游戏仍在运行。请先从旧版设置里保存并退出，或关闭旧程序，再打开最新版。为保护存档，本次不会启动第二个世界。',
-                        '神说 0.9.1 · 检测到旧版',0x40)
+                        '神说 · 检测到旧版',0x40)
                     return
                 return reopen(args, args.port)
             if owner is None and args.data is None:

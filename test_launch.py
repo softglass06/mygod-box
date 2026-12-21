@@ -5,6 +5,16 @@ from unittest.mock import patch
 import server
 
 class Launch(unittest.TestCase):
+    def test_locked_old_build(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            args=SimpleNamespace(port=19744,data=tmp,no_browser=True)
+            with server.instance(tmp) as marker:
+                marker.write_text('19744',encoding='ascii')
+                with patch.object(server,'identify',return_value=True), patch.object(server,'same_build',return_value=False), patch.object(server,'reopen') as reopen:
+                    with self.assertRaisesRegex(OSError,'另一版本'):
+                        server.launch(args,tmp)
+                    reopen.assert_not_called()
+
     def test_occupied(self):
         with tempfile.TemporaryDirectory() as tmp:
             with HTTPServer(('127.0.0.1',0),BaseHTTPRequestHandler) as other:
