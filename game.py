@@ -266,18 +266,29 @@ class Game:
             if not self.world:
                 return dict(base, started=False)
             snap = world.snapshot(self.world)
+            if self.world.get('visit'):
+                import presence
+                return dict(base,started=True,**presence.view(self.world,snap))
             snap['land']=land.view(self.world)
             snap['journey']=self.journey
             return dict(base, started=True, **snap)
 
     # ------------------------------------------------------------------ 对外动作
     def handle(self, action, body):
+        if action=='talk':
+            with self.lock:
+                if self._require().get('danger'):raise Reject('请先处理危机。')
+                data=mortal.handle(self,action,body)
+                draft=data.pop('_draft',None)
+            return mortal.express(self,data,draft) if draft else data
         if action=='probe':
             if not self.ai.configured(): raise Reject('请填写密钥并启用 AI。')
             result=self.ai.chat_json('仅返回 JSON 对象 {"ok":true}',{'ping':1},max_tokens=128,timeout=15)
             ok=isinstance(result,dict) and result.get('ok') is True
             return {'ok':ok,'message':'连接成功，模型已返回有效 JSON。' if ok else self.ai.last_error or '接口已响应，但测试格式不正确。','ai':self.ai.status()}
         with self.lock:
+            if self.world and self.world.get('visit') and action not in ('archive','journal','walk','leave','speed','config','reset'):
+                if not (action=='story' and body.get('op')=='rescue'):raise Reject('请先返回俯瞰。')
             if action=='story' and body.get('op')=='seen':
                 w=self._require()
                 w['letters']=[e for e in w.get('letters',[]) if not (

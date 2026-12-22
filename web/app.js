@@ -145,17 +145,18 @@ function applyState(s, opts = {}) {
     entryOpen=true;
   }else if(S && s.rev<S.rev)return;
   if ((s.visit?.id||null)!==(S?.visit?.id||null) || !wasStarted) {
-    selectedAnimal=null;selectedId=null; twistPick=null; hideCtx(); clearNotices();
+    selectedAnimal=null;selectedId=null; twistPick=null; hideCtx(); clearNotices();pos={};$('#omens').replaceChildren();
     cam={x:0,y:0,z:s.visit?2.4:1};
     if (S?.visit && !s.visit) closeModal();
   }
+  const returningHome=!!S?.visit&&!s.visit;
   const cameBack=S?.journey&&!s.journey;
   S = s;
   if(cameBack&&s.returnNews&&!s.danger?.length)toast('已返回 · 经过 '+s.returnNews.days+' 日，人口从 '+s.returnNews.start+' 变为 '+s.returnNews.end);
   if(s.map){
     MW=s.map.w;MH=s.map.h;
     [CAMP[0],CAMP[1]]=s.map.camp||[21,12];
-    if(!wasStarted||entryOpen)homeView()
+    if(!wasStarted||entryOpen||(!s.visit&&cam.z===1&&cam.x===0&&cam.y===0&&returningHome))homeView()
   }
   document.body.classList.toggle('visiting',!!s.visit);
   if (!s.started) {
@@ -399,7 +400,7 @@ function renderHud() {
   if(S.visit){
     if(hudCache==='visit'+S.visit.id+'-'+S.day+'-'+S.speed)return;
     const me=selfPerson();
-    patchHud('<div class="hud-left">凡间 2.0 先行 · '+esc(me.name)+'　神历 '+S.year+' 年 '+S.dayOfYear+' 日</div><div class="speeds">'+sp+'</div><div class="hud-right">'+(S.visit.aware?'<button class="hud-btn" data-act="inner">心中交谈</button>':'')+'<button class="hud-btn" data-act="archive">读史</button><button class="hud-btn" data-act="near">身边的人</button><button class="hud-btn" data-act="depart">离开凡间</button></div>');
+    patchHud('<div class="hud-left">凡间 2.0 先行 · '+esc(me.name)+'　神历 '+S.year+' 年 '+S.dayOfYear+' 日</div><div class="speeds">'+sp+'</div><div class="hud-right">'+(S.visit.aware?'<button class="hud-btn" data-act="inner">心中交谈</button>':'')+'<button class="hud-btn" data-act="archive">读史</button><button class="hud-btn" data-act="near">身边的生灵</button><button class="hud-btn" data-act="depart">离开凡间</button></div>');
     hudCache='visit'+S.visit.id+'-'+S.day+'-'+S.speed;return;
   }
   if (html !== hudCache) {
@@ -411,7 +412,8 @@ function updateHint() {
   const el = $('#mapHint');
   if (!el || !S || !S.started) return;
   if(S.journey){el.textContent='跨年中 · 已过 '+(S.day-S.journey.begin)+' / '+(S.journey.end-S.journey.begin)+' 日 · 点击返回可提前结束';return}
-  if(S.visit){el.textContent='WASD / 方向键移动 · 点击地面行走 · 点附近的人交谈 · '+(S.speed?('每 '+(120/S.speed)+' 秒过一天'):'时间已暂停，点倍率继续')+'';return;}
+  if(S.visit?.bound){el.textContent='受困 · 找设伏者交涉，或让时间流逝两日后移动脱身';return}
+  if(S.visit){el.textContent=(S.visit.wounds?'受伤 · ':'')+'WASD / 方向键移动 · 点击地面行走 · 点附近的人交谈 · '+(S.speed?('每 '+(120/S.speed)+' 秒过一天'):'时间已暂停，点倍率继续')+'';return;}
   if (twistPick) {
     const p = S.people.find(x => x.id === twistPick.source);
     el.textContent = `为${p ? p.name : 'TA'}选择情感对象 · 点地图上的小人，或右侧关系列表 · Esc 取消`;
@@ -1034,7 +1036,7 @@ function showSettings() {
       <button class="x" data-act="closeModal" aria-label="关闭">✕</button>
     </div>
     <div class="set-block">
-      <p class="set-note">启用后，对话和相关人物记忆会发往所填接口。注视人物时，AI 也可参与心语与感情选择。</p>
+      <p class="set-note">填一次密钥并保存即可持续使用。启用后，每次与居民或超凡生物交谈都会将话语和相关记忆发往所填接口，可能产生费用。注视人物时，AI 也可参与心语与感情选择。</p>
       <label>接口地址
         <input id="aiBase" class="text-input" value="${escAttr(a.baseUrl || 'https://api.deepseek.com')}" placeholder="https://api.deepseek.com">
       </label>
@@ -1306,6 +1308,7 @@ function baseGrass(g, ox, oy, h) {
 }
 function drawTile(g, x, y, type, now) {
   const ox = x * T, oy = y * T, h = hash2(x, y);
+  if(type===-1){g.fillStyle='#101c25';g.fillRect(ox,oy,T,T);return}
   if(type===11 || type===12 || type===13){
     const ice=type===11,sand=type===12;
     const rect=(x,y,w,h,c)=>{g.fillStyle=c;g.fillRect(ox+x,oy+y,w,h)};
@@ -1839,7 +1842,9 @@ function onCanvasClick(e) {
     return openSite(site)
   }
   if(S.visit){
-    if(p && dist(p,selfPerson())<=9) return p.id===S.visit.id?ACTIONS.near():meet(p);
+    if(p && dist(p,selfPerson())<=3) return p.id===S.visit.id?ACTIONS.near():meet(p);
+    const animal=animalAt(pt);
+    if(animal?.species&&dist(animal,selfPerson())<=3)return meet(animal);
     return travel(Math.floor(pt.x/T),Math.floor(pt.y/T));
   }
   if (twistPick) {
@@ -1992,7 +1997,7 @@ function choices(items,act){
 async function changeView(action,b){
   try{
     const res=await post(action,b);closeModal();applyState(res);
-    if(res.visit)toast('已降临 · 点击附近的人或按 E 交谈');
+    if(res.visit)toast('已降临 · 点击附近的人或超凡生物，或按 E 交谈');
   }catch{}
 }
 async function travel(x,y){
@@ -2002,6 +2007,7 @@ async function travel(x,y){
     moving=true;
     try{
       const s=await post('walk',{x,y});applyState(s);
+      if(s.visit?.bound){toast('遭到埋伏！你暂时无法离开。按 E 寻人交涉。');break}
       if(!s.visit || (selfPerson().x===x && selfPerson().y===y))break;
     }catch{break;}finally{moving=false;}
     await new Promise(r=>setTimeout(r,125));
@@ -2018,6 +2024,7 @@ document.addEventListener('change',e=>{
   if(e.target.name==='origin')$('[data-act=entryStart]').textContent=e.target.value==='foreign'?'进入第五年':'落名，世界开始';
 });
 async function meet(p){
+  if(!p)return toast('对方已经走远。');
   if(dist(p,selfPerson())>3)return toast('请走到对方三格以内。');
   pauseWorld();
   panel(p.name,'<div id="lines">正在聆听…</div><form id="chatForm"><input maxlength="200" autocomplete="off" placeholder="你还记得从前的事吗？"><button class="primary-btn">说话</button></form>',
@@ -2030,9 +2037,10 @@ async function meet(p){
     btn.disabled=true;btn.textContent='聆听…';
     try{
       const r=await post('talk',{id:p.id,text,choice});
+      if(r.ended){closeModal();await poll();toast('这具身体已经死去，你回到了天上。');return}
       if(!form.isConnected)return;
       const log=$('#lines');
-      log.innerHTML=r.history.map(h=>'<div class="mine">'+esc(h.ask)+'</div><div class="them">'+esc(h.reply)+'<small>第 '+h.day+' 日 · '+esc(h.source)+'</small></div>').join('')||'<p>你们还没有说过话。</p>';
+      log.innerHTML=r.history.map(h=>'<div class="mine">'+esc(h.ask)+'</div><div class="them">'+esc(h.reply)+'<small>第 '+h.day+' 日 · '+esc(h.source)+'</small></div>'+(h.event?'<div class="talk-notes">'+esc(h.event)+'</div>':'')).join('')||'<p>你们还没有说过话。</p>';
       topics.replaceChildren();
       if(r.clues?.length){
         const note=document.createElement('div');
@@ -2072,9 +2080,9 @@ Object.assign(ACTIONS,{
   inner(){meet(selfPerson())},
   near(){
     pauseWorld();
-    panel('身边的人',choices(S.people.filter(p=>p.alive&&p.id!==S.visit.id&&dist(p,selfPerson())<=3).map(p=>[p.id,p.name,p.job]),'meet')||'三格之内无人，往营火旁走走吧。');
+    panel('身边的生灵',choices(S.people.concat(S.wild.animals.filter(a=>a.species).map(a=>({...a,alive:true}))).filter(p=>p.alive&&p.id!==S.visit.id&&dist(p,selfPerson())<=3).map(p=>[p.id,p.name,p.job]),'meet')||'三格之内无人，往营火旁走走吧。');
   },
-  meet(el){meet(S.people.find(p=>p.id===el.dataset.id))},
+  meet(el){meet(S.people.concat(S.wild.animals).find(p=>p.id===el.dataset.id))},
   depart(){
     pauseWorld();
     if(S.visit.kind==='host')return changeView('leave',{});
@@ -2276,7 +2284,7 @@ function checkLetters(){
   if(e){
     if(modalKind==='danger'&&$('#crisis')?.dataset.id===String(e.id))return;
     ++route;hideCtx();
-    openModal(`<div class="earth" id="crisis" data-id="${e.id}"><div class="modal-kicker">第 ${e.day} 日 · 时间静止</div><h2>${esc(citizen(e.pid).name)} 命悬一线</h2>
+    openModal(`<div class="earth" id="crisis" data-id="${e.id}"><div class="modal-kicker">第 ${e.day} 日 · 时间静止</div><h2>${S.visit?'远方有人':esc(citizen(e.pid)?.name||'有人')} 命悬一线</h2>
     <p>若不出手，命运将是「${esc(e.cause)}」。</p>${choices([[1,'降下护盾','至少守护五日，直到当前灾害过去。时间保持暂停。'],[0,'让命运继续','接受这次死亡。']],'rescue')}</div>`,{kind:'danger'});
     return
   }

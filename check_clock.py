@@ -15,7 +15,12 @@ def run(page,url):
         page.locator('[data-act=vessel][data-id=new]').click()
         click('incarnate')
         click('near')
+        visit=page.request.get(url.rstrip('/')+'/api/state').json()
+        assert -1 in visit['map']['tiles'][0]
+        assert all('memory' not in p for p in visit['people'])
         click('meet')
+        page.locator('[data-choice=introduce]').click()
+        page.wait_for_selector('#lines .them')
         for key in ['hint','detail']:
             page.locator('[data-choice='+key+']').click()
         page.wait_for_selector('[data-choice="0"]')
