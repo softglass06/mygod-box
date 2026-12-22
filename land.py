@@ -34,7 +34,7 @@ def record(w,item):
         mark['cells']=cells
         mark['value']={'育林':3,'拔山':9,'引水成湖':1}[kind]
         if kind=='育林':
-            near=abs(x-21)+abs(y-12)<=17
+            near=abs(x-W.camp(w)[0])+abs(y-W.camp(w)[1])<=17
             devotion=any(p['faith']>=65 or p['job']=='神学家' for p in W.alive_people(w))
             rng=random.Random(str(w['seed'])+'forest'+str(mark['id']))
             policy=rng.choices(FOREST,[5,5 if devotion else 1,2])[0] if near else '荒野'
@@ -60,7 +60,7 @@ def restore(w,mark,cells):
     for p in W.alive_people(w):
         x,y=round(p['x']),round(p['y'])
         if not W.walkable(w,x,y):
-            p['x'],p['y']=W.nearest_walkable(w,x,y) or W.CAMP
+            p['x'],p['y']=W.nearest_walkable(w,x,y) or W.camp(w)
             p.update(state='idle',task=None,tx=None,ty=None)
     W.refresh_forage(w)
 
@@ -145,7 +145,7 @@ def step(w,d,busy):
         p=max(workers,key=lambda p:(p.get('cuts',0),p['job']=='猎人'))
         preferred={t for t,m in forests.items() if m['policy']=='采伐' and W.tile_at(w,*t)==3}
         natural={(x,y) for y,row in enumerate(W._tiles(w)) for x,v in enumerate(row)
-                 if v==3 and (x,y) not in forests and abs(x-21)+abs(y-12)<=18}
+                 if v==3 and (x,y) not in forests and abs(x-W.camp(w)[0])+abs(y-W.camp(w)[1])<=18}
         result=route(w,p,preferred) if preferred else None
         if not result:result=route(w,p,natural)
         if not result:

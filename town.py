@@ -16,7 +16,8 @@ def init(w,b):
 
 def data(w):
     if 'town' not in w:
-        mine=next(([x,y] for x in range(26,36) for y in range(16,24) if W.tile_at(w,x,y)==0),[25,15])
+        cx,cy=W.camp(w)
+        mine=next(([x,y] for x in range(cx+4,cx+12) for y in range(cy+2,cy+10) if W.tile_at(w,x,y)==0),[cx+4,cy+1])
         w['town']=dict(mine=mine,stone=0,iron=0,sites=[],books=[])
     return w['town']
 
@@ -34,9 +35,10 @@ def build(w,b):
     bridge=k=='木桥'
     pos=b.get('pos')
     if not pos:
-        options=sorted(((x,y) for y in range(4,23) for x in range(3,35)
+        cx,cy=W.camp(w)
+        options=sorted(((x,y) for y in range(max(0,cy-10),min(cy+11,w["map"]["h"])) for x in range(max(0,cx-15),min(cx+16,w["map"]["w"]))
                          if W.tile_at(w,x,y)==(1 if bridge else 0) and not taken(w,x,y,1)
-                         and abs(x-21)+abs(y-12)>3),key=lambda v:abs(v[0]-21)+abs(v[1]-12))
+                         and abs(x-W.camp(w)[0])+abs(y-W.camp(w)[1])>3),key=lambda v:abs(v[0]-cx)+abs(v[1]-cy))
         if not options:raise Reject('营地周围没有合适的空位。')
         pos=list(options[0])
     if not isinstance(pos,list) or len(pos)!=2 or any(type(x)!=int for x in pos):raise Reject('选址无效。')
@@ -50,7 +52,7 @@ def build(w,b):
                 cells.append([i,y])
                 i+=delta
             if not W.walkable(w,i,y):raise Reject('河道过宽或岸边有障碍。')
-    elif W.tile_at(w,x,y) not in (0,2):raise Reject('请选择草地或沙地。')
+    elif W.tile_at(w,x,y) not in (0,2,11,12,13):raise Reject('请选择草地或沙地。')
     if any(taken(w,*c) for c in cells):raise Reject('此处已有设施。')
     wonder=bool(b.get('wonder'))
     if wonder and w['mode']=='faith':

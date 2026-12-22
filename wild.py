@@ -31,14 +31,15 @@ def init(w):
                     break
     animals=[]
     for i,k in enumerate(['羊']*6+['鹿']*5+['狼']*2):
-        x,y=W.nearest_walkable(w,r.randrange(9,38),r.randrange(5,24))
+        cx,cy=W.camp(w)
+        x,y=W.nearest_walkable(w,cx+r.randint(-8,8),cy+r.randint(-7,7)) or (cx,cy)
         animals.append(dict(id='beast'+str(i),kind=k,x=x,y=y))
     spirits={}
     for element,kind in zip('火水风土雷',('火狐','水鹿','风狼','岩羊','雷狼')):
         for i in range(12+6*(w["map"]["w"]//80-1)):
             uid=element+str(i+1)
             spirits[uid]=uid
-            x,y=W.nearest_walkable(w,r.randrange(3,46),r.randrange(2,29))
+            x,y=W.nearest_walkable(w,r.randrange(3,46),r.randrange(2,29)) or W.camp(w)
             animals.append(dict(id=uid,kind=kind,x=x,y=y))
     w['wild']=dict(rocks=rocks,animals=animals,herd=0,log=[],trend=[],script=0,stumps=[],
         spirits=spirits)
@@ -167,6 +168,11 @@ def step(w,d,busy):
     for a in animals:
         if a.get('vengeance') or a.get('flee',0)>d or a.get('prey') or a['id'] in z['raiders'] or (hunt and hunt['target']==a['id']):continue
         if d%3 or z.get('clans',{}).get(a.get('pack'),{}).get('name'):continue
+        if 'regions' in w['map'] and a.get('element') and r.random()<.78:
+            options=[(a['x']+i,a['y']+j) for i,j in ((1,0),(-1,0),(0,1),(0,-1),(0,0))]
+            valid=[t for t in options if W.walkable(w,*t) or (a.get('flying') and 0<=t[0]<w['map']['w'] and 0<=t[1]<w['map']['h'])]
+            if valid:a['x'],a['y']=max(valid,key=lambda t:E.preference(w,a,*t)+r.random()*2)
+            continue
         dx,dy=r.choice([(1,0),(-1,0),(0,1),(0,-1)])
         x,y=a['x']+dx,a['y']+dy
         if W.walkable(w,x,y) or (a.get('flying') and 0<=x<w['map']['w'] and 0<=y<w['map']['h']):a.update(x=x,y=y)

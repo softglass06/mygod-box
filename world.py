@@ -14,7 +14,7 @@ YEAR_DAYS = 60
 
 TILE = {'grass': 0, 'water': 1, 'sand': 2, 'tree': 3, 'camp': 4, 'field': 5,
         'hut': 6, 'altar': 7, 'grave': 8, 'mountain': 9}
-BLOCKED = {TILE['water'], TILE['tree'], TILE['hut'], TILE['altar'], TILE['grave'], TILE['mountain']}
+BLOCKED = {TILE['water'], TILE['tree'], TILE['hut'], TILE['altar'], TILE['mountain']}
 
 LAYERS = ['憎恨','恐惧','意志','情感', '认知', '记忆', '因果', '概念']
 LAYER_DESC = {'憎恨':'保留旧情，增添憎恨。','恐惧':'本能地回避对方。',
@@ -137,14 +137,19 @@ def make_map(seed):
     return {'w': W, 'h': H, 'tiles': t}, compute_forage_spots(t)
 
 
-def compute_forage_spots(t):
-    cx, cy = CAMP
+def camp(w):
+    return tuple(w['map'].get('camp',CAMP))
+
+
+def compute_forage_spots(t,center=CAMP):
+    cx, cy = center
+    H,W=len(t),len(t[0])
     spots = []
     for y in range(H):
         for x in range(W):
             if t[y][x] != TILE['grass']:
                 continue
-            if y>=24 or abs(x - cx) + abs(y - cy) > 15:
+            if abs(x - cx) + abs(y - cy) > 15:
                 continue
             near = False
             for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
@@ -159,7 +164,7 @@ def compute_forage_spots(t):
 
 
 def refresh_forage(w):
-    w['forage_spots'] = compute_forage_spots(_tiles(w))
+    w['forage_spots'] = compute_forage_spots(_tiles(w),camp(w))
 
 
 # ----------------------------------------------------------------------------
@@ -1034,7 +1039,7 @@ def choose_action(w, p, d, rnd):
     if is_sick(w, p):
         p['state'] = 'idle'
         return
-    camp_x, camp_y = CAMP
+    camp_x, camp_y = camp(w)
     age = age_years(w, p)
     if age < 16:
         master=by_id(w,p.get('master') or p.get('guardian'))
@@ -1271,8 +1276,9 @@ def kill(w, p, d, cause, rnd=None,confirmed=False):
         for dy in range(-r, r + 1):
             for dx in range(-r, r + 1):
                 x, y = gx + dx, gy + dy
-                if 0 <= x < w['map']['w'] and 0 <= y < w['map']['h'] and _tiles(w)[y][x] in (TILE['grass'], TILE['sand'], TILE['camp'], TILE['field']):
+                if 0 <= x < w['map']['w'] and 0 <= y < w['map']['h'] and _tiles(w)[y][x] in (0,2,11,12,13):
                     if not any(q.get('grave') == [x, y] for q in w['people']):
+                        p['graveGround']=_tiles(w)[y][x]
                         _tiles(w)[y][x] = TILE['grave']
                         grave = [x, y]
                         break
@@ -1447,7 +1453,7 @@ def do_resurrect(w, p, d):
     if p.get('grave'):
         gx, gy = p['grave']
         if tile_at(w, gx, gy) == TILE['grave']:
-            _tiles(w)[gy][gx] = TILE['grass']
+            _tiles(w)[gy][gx] = p.pop('graveGround',TILE['grass'])
         p['x'], p['y'] = float(gx), float(gy)
         p['grave'] = None
     add_memory(p, d, '我死了。然后我又回来了。')
@@ -1493,8 +1499,8 @@ def do_harvest(w, d):
     for p in alive_people(w):
         p['faith'] = min(100.0, p['faith'] + 3)
     add_notice(w, 'miracle', '田里一夜之间结满了沉甸甸的穗子。')
-    add_fx(w, 'harvest', tile=[25, 12], life=16)
-    add_fx(w, 'harvest', tile=[18, 15], life=16)
+    add_fx(w, 'harvest', tile=[camp(w)[0]+4,camp(w)[1]+0], life=16)
+    add_fx(w, 'harvest', tile=[camp(w)[0]-3,camp(w)[1]+3], life=16)
     answer_hunger_prayers(w)
 
 
@@ -1542,7 +1548,7 @@ def do_disaster(w, kind, d, rnd=None):
             q['pray_cooldown'] = min(q['pray_cooldown'], d + 1)
         text = '洪水漫过河岸，冲走了大半存粮。' + (f"{'、'.join(lost)}被卷进了浊流，再没有回来。" if lost else '')
         add_notice(w, 'disaster', text)
-        add_fx(w, 'disaster', tile=[13, 12], life=20)
+        add_fx(w, 'disaster', tile=[camp(w)[0]-8,camp(w)[1]+0], life=20)
     elif kind == '旱灾':
         w['weather']['drought_until'] = d + 18
         w['stockpile'] = max(0.0, round(w['stockpile'] - 25, 1))
@@ -1551,7 +1557,7 @@ def do_disaster(w, kind, d, rnd=None):
             add_memory(q, d, '日头毒得把田土晒裂了。')
             q['pray_cooldown'] = min(q['pray_cooldown'], d + 1)
         add_notice(w, 'disaster', '毒日头晒裂了田土，地里的收成折了大半。')
-        add_fx(w, 'disaster', tile=[25, 12], life=20)
+        add_fx(w, 'disaster', tile=[camp(w)[0]+4,camp(w)[1]+0], life=20)
     elif kind == '瘟疫':
         w['weather']['plague_until'] = d + 20
         pool = [q for q in alive if age_years(w, q) >= 8]
@@ -1565,7 +1571,7 @@ def do_disaster(w, kind, d, rnd=None):
             mark_thought(q, '染上了瘟疫')
         names = '、'.join(q['name'] for q in sick)
         add_notice(w, 'disaster', f'营地里起了瘟疫，{names}染上了寒热。' if sick else '一场瘟疫擦着营地过去了。')
-        add_fx(w, 'disaster', tile=[CAMP[0], CAMP[1]], life=25)
+        add_fx(w, 'disaster', tile=[camp(w)[0], camp(w)[1]], life=25)
 
 
 def do_terraform(w, shape, tile, d):
@@ -1638,7 +1644,7 @@ def apply_action(w, intent):
 # 选址
 # ----------------------------------------------------------------------------
 def altar_spot(w, place):
-    cx, cy = CAMP
+    cx, cy = camp(w)
     t = _tiles(w)
     occupied = {(a['x'], a['y']) for a in w['altars']}
     for p in w['people']:
@@ -1649,8 +1655,8 @@ def altar_spot(w, place):
         return 0 <= x < w['map']['w'] and 0 <= y < w['map']['h'] and t[y][x] == TILE['grass'] and (x, y) not in occupied
 
     cands = []
-    for y in range(H):
-        for x in range(W):
+    for y in range(w["map"]["h"]):
+        for x in range(w["map"]["w"]):
             if not free(x, y):
                 continue
             dist = (x - cx) ** 2 + (y - cy) ** 2
@@ -1668,8 +1674,8 @@ def altar_spot(w, place):
                 if 12 <= dist <= 40:
                     cands.append((dist, (x, y)))
     if not cands:
-        for y in range(H):
-            for x in range(W):
+        for y in range(w["map"]["h"]):
+            for x in range(w["map"]["w"]):
                 if free(x, y):
                     cands.append(((x - cx) ** 2 + (y - cy) ** 2, (x, y)))
     if not cands:
@@ -1684,7 +1690,7 @@ def tile_buildable(w, x, y):
     if not (0 <= x < w['map']['w'] and 0 <= y < w['map']['h']):
         return False
     t = tile_at(w, x, y)
-    if t not in (TILE['grass'], TILE['sand'], TILE['camp'], TILE['field']):
+    if t not in (0,2,4,5,11,12,13):
         return False
     if any(a['x'] == x and a['y'] == y for a in w['altars']):
         return False
@@ -1701,18 +1707,18 @@ def terraform_tile_ok(w, tile):
     if town.taken(w,x,y,1):return False
     if not (1 <= x < w['map']['w'] - 1 and 1 <= y < w['map']['h'] - 1):
         return False
-    if abs(x - CAMP[0]) <= 1 and abs(y - CAMP[1]) <= 1:
+    if abs(x - camp(w)[0]) <= 1 and abs(y - camp(w)[1]) <= 1:
         return False
     return True
 
 
 def shape_spot(w, place):
     """改天换地的默认落点（3×3 的中心），尽量避开营火。"""
-    cx, cy = CAMP
+    cx, cy = camp(w)
     t = _tiles(w)
     cands = []
-    for y in range(1, H - 1):
-        for x in range(1, W - 1):
+    for y in range(1,w["map"]["h"]-1):
+        for x in range(1,w["map"]["w"]-1):
             if abs(x - cx) <= 1 and abs(y - cy) <= 1:
                 continue
             if abs(x - cx) > 10 or abs(y - cy) > 8:
@@ -1795,12 +1801,12 @@ def faith_bonus(w):
 
 def river_bank_tile(w):
     t = _tiles(w)
-    cy = CAMP[1]
-    for x in range(12, 20):
+    cy = camp(w)[1]
+    for x in range(max(1,camp(w)[0]-10),camp(w)[0]):
         for y in (cy, cy + 1, cy - 1):
             if 0 <= y < w['map']['h'] and t[y][x] in (TILE['grass'], TILE['sand']) and tile_at(w, x - 1, y) in (TILE['water'], TILE['sand']):
                 return [x, y]
-    return [14, CAMP[1]]
+    return [camp(w)[0]-5, camp(w)[1]]
 
 
 def check_inventions(w, d, rnd):
@@ -1817,7 +1823,7 @@ def check_inventions(w, d, rnd):
             inventor = next((p for p in pool if p.get('job') in ('工匠', '木匠')), None)
         if not inventor and pool:
             inventor = max(pool, key=lambda p: p['faith'])
-        tile = {'水车': river_bank_tile(w), '灯': [22, 10], '织机': [23, 13]}[spec['key']]
+        tile = {'水车': river_bank_tile(w), '灯': [camp(w)[0]+1, camp(w)[1]-2], '织机': [camp(w)[0]+2,camp(w)[1]+1]}[spec['key']]
         rec = {'key': spec['key'], 'name': spec['name'], 'day': d,
                'inventor': inventor['name'] if inventor else '无名的匠人', 'tile': tile,
                'desc': spec['desc']}

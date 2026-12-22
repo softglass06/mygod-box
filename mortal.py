@@ -94,14 +94,14 @@ def enter(w,b):
         name=str(b.get('name','')).strip()[:12] or '沈川'
         if any(q['name']==name for q in w['people']+w.get('sleepers',[])): raise Reject('已有人使用此名。')
         p=W._base_person('v'+str(W._nid(w)),name,'f' if b.get('sex')=='f' else 'm',
-            w['day']-25*W.YEAR_DAYS,82,'好奇','远方来的旅人','旅人',21,12)
+            w['day']-25*W.YEAR_DAYS,82,'好奇','远方来的旅人','旅人',*W.camp(w))
         p['family']=p['id']
         p['avatar']=True
         w['people'].append(p)
     elif kind=='wake':
         p=next((x for x in w.get('sleepers',[]) if x['id']==b.get('id')),None)
         if not p: raise Reject('没有这具沉睡的化身。')
-        spot=W.nearest_walkable(w,round(p['x']),round(p['y'])) or W.CAMP
+        spot=W.nearest_walkable(w,round(p['x']),round(p['y'])) or W.camp(w)
         w['sleepers'].remove(p)
         p['born_day']+=w['day']-p.pop('slept')
         p['x'],p['y']=spot

@@ -423,13 +423,13 @@ def build_preview(w, intent):
         understanding = '让营地的田地一夜丰收。'
         lines = ['存粮 +38 份。', '所有正在为饥饿祈祷的人，都会觉得这是回应。']
         limits = '粮食会被吃完，饥饿的人还会再来祈祷。'
-        hl = {'tile': [25, 12]}
+        hl = {'tile': [world.camp(w)[0]+4,world.camp(w)[1]+0]}
     elif action == 'rain':
         title = '甘霖'
         understanding = '让河湾降下一场持续许久的雨。'
         lines = ['未来 20 日有雨，存粮 +14。', '为饥饿祈祷的人会得到慰藉。']
         limits = '雨只解一时之渴，不直接改变人心。'
-        hl = {'tile': [21, 12]}
+        hl = {'tile': [world.camp(w)[0]+0,world.camp(w)[1]+0]}
     elif action == 'build_altar':
         x, y = intent['tile']
         title = '筑立祭坛'
@@ -450,7 +450,7 @@ def build_preview(w, intent):
         if kind == '旱灾':
             lines.append('已经下雨的日子可以缓解一部分，但田土仍会受损。')
         limits = '天灾不辨善恶。落下的这一刻，营地里的每个人都会记住。'
-        hl = {'tile': {'洪水': [13, 12], '旱灾': [25, 12], '瘟疫': [21, 12]}[kind]}
+        hl = {'tile': {'洪水': [world.camp(w)[0]-8,world.camp(w)[1]+0], '旱灾': [world.camp(w)[0]+4,world.camp(w)[1]+0], '瘟疫': [world.camp(w)[0]+0,world.camp(w)[1]+0]}[kind]}
     elif action == 'terraform':
         shape = intent['shape']
         x, y = intent['tile']

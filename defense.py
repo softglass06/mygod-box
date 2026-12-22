@@ -12,7 +12,7 @@ def threats(w,d):
         if a['id'] in z.get('raiders',[]) or (a.get('vengeance') and a.get('until',0)>d):
             result.append(a)
         elif c.get('war') and c.get('relations',{}).get('initiator')!='人族':
-            if abs(a['x']-W.CAMP[0])+abs(a['y']-W.CAMP[1])<=12:result.append(a)
+            if abs(a['x']-W.camp(w)[0])+abs(a['y']-W.camp(w)[1])<=12:result.append(a)
     return result
 
 def move(w,p,goal):
@@ -81,11 +81,11 @@ def mobilize(w,d):
     for p in villagers:
         p.update(state='idle',task=None,tx=None,ty=None,duty='就近避险')
         if p.get('speech',{} ) and p['speech'].get('kind') not in ('迎敌','护幼'):p.pop('speech',None)
-    camp=dict(x=W.CAMP[0],y=W.CAMP[1])
+    camp=dict(x=W.camp(w)[0],y=W.camp(w)[1])
     front=min(enemies,key=lambda a:distance(a,camp))
     # 到营火背向来敌的一侧集结，优先由近亲护送。
     safe=W.nearest_walkable(w,camp['x']+(4 if front['x']<camp['x'] else -4),
-        camp['y']+(3 if front['y']<camp['y'] else -3)) or W.CAMP
+        camp['y']+(3 if front['y']<camp['y'] else -3)) or W.camp(w)
     haven=dict(zip(('x','y'),safe))
     for child in kids:
         child['duty']='撤向避难处'

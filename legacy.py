@@ -79,7 +79,10 @@ def setup(w,b=None):
         pace=[1,4,10,20][max(0,min(3,int(b.get('pace',2))))],progress=0 if new else 150,
         fields=[],stores=0,loss=0,harvest=0,log=[],gather=0,eaten=0)
     if new:
-        terrain(w)
+        if b.get('region'):
+            import regions
+            regions.generate(w,b['region'])
+        else:terrain(w)
         n=max(0,min(24,int(b.get('count',4))))
         groups=max(0,min(4,int(b.get('groups',0))))
         people=w['people']
@@ -93,7 +96,10 @@ def setup(w,b=None):
         import wild
         for j in range(len(people),n+groups*4):
             g=0 if j<n else 1+(j-n)//4
-            x,y=W.nearest_walkable(w,21+g*4,12+g*3) or W.CAMP
+            if 'regions' in w['map']:
+                cx,cy=W.camp(w)
+                x,y=W.nearest_walkable(w,cx+r.randint(-3,3),cy+r.randint(-3,3)) or (cx,cy)
+            else:x,y=W.nearest_walkable(w,21+g*4,12+g*3) or W.CAMP
             name=wild.name(w,r,{q['name'] for q in people})
             p=W._base_person('p'+str(j+1),name,'mf'[j%2],-60*r.randint(18,27),r.randint(70,84),'好奇','生于河湾','采集者',x,y)
             p.update(clan=g,family=p['id'])
@@ -232,7 +238,7 @@ def daily(w,d,r,alive):
                 else:news(w,poor,rich['name']+'赠给'+poor['name']+'一件工具。')
         if s['progress']>=30*s['pace']:
             if not s['fields']:news(w,lead,lead['name']+'第一次尝试在河湾播种。')
-            squares=[(x,y) for y in range(8,20) for x in range(15,31) if W.tile_at(w,x,y)==0 and not __import__('town').taken(w,x,y)]
+            squares=[(x,y) for y in range(W.camp(w)[1]-4,W.camp(w)[1]+8) for x in range(W.camp(w)[0]-6,W.camp(w)[0]+10) if W.tile_at(w,x,y)==0 and not __import__('town').taken(w,x,y)]
             if squares and len(s['fields'])<len(adults):
                 x,y=r.choice(squares)
                 W._tiles(w)[y][x]=5

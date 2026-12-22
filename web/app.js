@@ -145,14 +145,18 @@ function applyState(s, opts = {}) {
     entryOpen=true;
   }else if(S && s.rev<S.rev)return;
   if ((s.visit?.id||null)!==(S?.visit?.id||null) || !wasStarted) {
-    selectedId=null; twistPick=null; hideCtx(); clearNotices();
+    selectedAnimal=null;selectedId=null; twistPick=null; hideCtx(); clearNotices();
     cam={x:0,y:0,z:s.visit?2.4:1};
     if (S?.visit && !s.visit) closeModal();
   }
   const cameBack=S?.journey&&!s.journey;
   S = s;
   if(cameBack&&s.returnNews&&!s.danger?.length)toast('已返回 · 经过 '+s.returnNews.days+' 日，人口从 '+s.returnNews.start+' 变为 '+s.returnNews.end);
-  if(s.map){MW=s.map.w;MH=s.map.h}
+  if(s.map){
+    MW=s.map.w;MH=s.map.h;
+    [CAMP[0],CAMP[1]]=s.map.camp||[21,12];
+    if(!wasStarted||entryOpen)homeView()
+  }
   document.body.classList.toggle('visiting',!!s.visit);
   if (!s.started) {
     if (!entryOpen) {
@@ -290,7 +294,7 @@ function renderEntry() {
           <label><input type="radio" name="origin" value="create" checked> 神爱世人<small>塑造河湾，命名初民</small></label>
           <label><input type="radio" name="origin" value="foreign"> 外神降临<small>四年后抵达，世间已有往事</small></label>
         </div>
-        <div class="origins setup"><label>世界大小 <select id="worldSize">${[80,160,320,640].map(n=>'<option value="'+n+'">'+n+' × '+n*.6+'</option>').join('')}</select></label><label>生存 <select id="hard"><option>乐土</option><option selected>人间</option><option>苦难</option><option>绝境</option></select></label></div><details class="custom"><summary>自定义世界</summary>
+        <div class="origins setup"><label>出生地 <select id="region"><option>中州</option><option>东海</option><option>西漠</option><option>北原</option><option>南疆</option><option>随机</option></select></label><label>世界大小 <select id="worldSize">${[80,160,320,640].map(n=>'<option value="'+n+'">'+n+' × '+n*.6+'</option>').join('')}</select></label><label>生存 <select id="hard"><option>乐土</option><option selected>人间</option><option>苦难</option><option>绝境</option></select></label></div><details class="custom"><summary>自定义世界</summary>
 <div class="setup">        <label class="land">初民命运 <select id="destiny"><option value="fixed">既定命运</option><option selected value="random">随机人生</option><option value="custom">亲手编织</option></select></label></div>
         <div class="setup lineage">
 <label>本族初民 <input id="count" type="number" value="4" min="0" max="24"></label>
@@ -326,7 +330,7 @@ async function startWorld() {
   const names = inputs.map(i => i.value.trim());
   try {
     const origin=$('input[name=origin]:checked').value;
-    const res = await post('start', { mode: entryMode, names:origin==='foreign'?DEFAULT_NAMES:names, origin, count:+$('#count').value,groups:+$('#groups').value,kin:$('#kin').value,hard:$('#hard').selectedIndex,pace:$('#pace').selectedIndex,size:+$('#worldSize').value, fate:origin==='foreign'?'fixed':$('#destiny').value,profiles:readProfiles(),land:'natural' });
+    const res = await post('start', { mode: entryMode, names:origin==='foreign'?DEFAULT_NAMES:names, origin, count:+$('#count').value,groups:+$('#groups').value,kin:$('#kin').value,hard:$('#hard').selectedIndex,pace:$('#pace').selectedIndex,size:+$('#worldSize').value, fate:origin==='foreign'?'fixed':$('#destiny').value,profiles:readProfiles(),region:$('#region').value });
     pos = {};
     selectedId = null;
     twistPick = null;
@@ -413,7 +417,7 @@ function updateHint() {
     el.textContent = `为${p ? p.name : 'TA'}选择情感对象 · 点地图上的小人，或右侧关系列表 · Esc 取消`;
     el.style.color = '#f0b7c4';
   } else {
-    el.textContent = ''+(S.speed?'滚轮缩放 · 拖动巡游 · 点击小人查看 · 右键施为':'已暂停 · 点倍率继续 · 右键施为')+'';
+    el.textContent = (S.map.origin?'故土 '+S.map.origin+' · ':'')+(S.speed?'滚轮缩放 · 拖动巡游 · 点击小人查看 · 右键施为':'已暂停 · 点倍率继续 · 右键施为')+'';
     el.style.color = '';
   }
 }
@@ -473,9 +477,46 @@ function pushNotice(n) {
   }, 6800);
 }
 /* ------------------------------------------------------------------ 人物卡 */
+let selectedAnimal=null;
+function animalAt(pt){
+  return S.wild.animals.find(a=>Math.abs(pt.x-a.x*T-16)<=17 &&
+    Math.abs(pt.y-a.y*T-(a.flying?2:16))<=(a.flying?21:16))
+}
+function inspectAnimal(id){
+  selectedAnimal=id;selectedId=null;cardCache={id:null,html:''};updateCard()
+}
+function animalCard(a){
+  const c=S.wild.clans?.[a.pack],mind=a.mind;
+  const where=S.map.names?.[S.map.regions?.[a.y]?.[a.x]]||'河湾';
+  const prefer={水:'东海 · 岛岸与水泽',火:'西漠 · 沙丘与暖地',风:'北原 · 冰原与旷野',土:'南疆 · 山林与岩壁',雷:'中州 · 平野与田地'};
+  const state=S.wild.raiders.includes(a.id)?'围攻村庄':a.vengeance?'追击仇敌':a.flee>S.day?'逃离险地':a.prey?'追猎':a.flying?'巡飞':'游荡';
+  const kin=S.wild.animals.filter(b=>a.pack&&b.pack===a.pack&&b.id!==a.id);
+  const canvas=document.createElement('canvas');
+  canvas.width=90;canvas.height=78;
+  const g=canvas.getContext('2d');
+  g.translate(29,a.flying?42:20);
+  drawAnimals(g,(x,y,w,h,c)=>{g.fillStyle=c;g.fillRect(x,y,w,h)},S.wild,[{...a,x:0,y:0}],true);
+  return `<div class="card-top"><img width="80" alt="" src="${canvas.toDataURL()}"><div><div class="card-sub">生灵图鉴 · ${where} · ${a.x}, ${a.y}</div><h2>${esc(mind?.name||a.kind)}</h2></div><button class="x" data-act="closeCard">×</button></div>
+  <div class="bio">${esc(a.kind)} · ${state} · ${mind?'已开智':'未开智'}</div>
+  <div class="stats"><span class="stat">生命<b>${a.hp??'—'} / ${a.maxHp??'—'}</b></span><span class="stat">特性<b>${esc(a.element||'无')} × ${a.strength||0}</b></span></div>
+  <h4>偏好栖息地</h4><div class="mem">${prefer[a.element]||'草地与林缘'}</div>
+  <h4>族群</h4><div class="mem">${esc(c?.name||(a.pack?a.species+'第'+(Number(a.pack.slice(a.species.length))+1)+'群':'无'))} · 同群 ${kin.length} 只<br>${esc((c?.arts||[]).join('、')||'暂无传承')}</div>
+  ${mind?'<h4>性情与经历</h4><div class="mem">'+['好奇','亲和','勇气'].map((k,i)=>k+' '+mind.traits[i]).join('　')+'<br>'+mind.events.map(esc).join('<br>')+'</div>':''}
+  ${kin.map(b=>'<button class="mini-btn" data-act="animalInfo" data-id="'+escAttr(b.id)+'">'+esc(b.mind?.name||b.kind+' · '+b.id.slice(1))+'</button>').join('')}`
+}
 function updateCard() {
   const el = $('#card');
   if (!el) return;
+  if(selectedAnimal&&S?.started&&!S.visit&&!selectedId){
+    const a=S.wild.animals.find(b=>b.id===selectedAnimal);
+    if(a){
+      el.hidden=false;
+      const key=JSON.stringify([a,S.wild.clans?.[a.pack],S.day]);
+      if(key!==cardCache.key){el.innerHTML=animalCard(a);cardCache={id:a.id,key}}
+      return
+    }
+    selectedAnimal=null
+  }
   if (!S || !S.started || !selectedId) {
     el.hidden = true;
     if (cardCache.id !== null) {
@@ -613,6 +654,7 @@ function cardHtml(p) {
   return h;
 }
 function selectPerson(id) {
+  selectedAnimal=null;
   const p = S && S.people.find(x => x.id === id);
   if (!p) return;
   if (twistPick && id !== twistPick.source && p.alive) {
@@ -1109,7 +1151,7 @@ const ACTIONS = {
   confirmDecree() { confirmDecree(); },
   qAnswer(el) { submitAnswer(el.dataset.v); },
   qTextSubmit() { submitTextAnswer(); },
-  closeCard() { selectedId = null; twistPick = null; updateCard(); updateHint(); },
+  closeCard() { selectedAnimal=null;selectedId = null; twistPick = null; updateCard(); updateHint(); },
   selectPerson(el) { selectPerson(el.dataset.id); },
   openPerson(el) { selectPerson(el.dataset.id); hideCtx(); },
   openPersonFromModal(el) { closeModal(); selectPerson(el.dataset.id); },
@@ -1264,7 +1306,20 @@ function baseGrass(g, ox, oy, h) {
 }
 function drawTile(g, x, y, type, now) {
   const ox = x * T, oy = y * T, h = hash2(x, y);
-  if (type === 0) {
+  if(type===11 || type===12 || type===13){
+    const ice=type===11,sand=type===12;
+    const rect=(x,y,w,h,c)=>{g.fillStyle=c;g.fillRect(ox+x,oy+y,w,h)};
+    rect(0,0,T,T,ice?'#afcedd':sand?'#d2a565':'#75ae70');
+    const x=3+Math.floor(h*10),y=6+Math.floor(h*1000)%14;
+    if(ice){
+      rect(x,y,12,3,'#d6ebf2');rect(x+9,y-3,7,3,'#d6ebf2');
+      if(h<.25){rect(4,24,7,2,'#89b4c9');rect(10,22,9,2,'#89b4c9')}
+    }else if(sand){
+      rect(x,y,12,2,'#e9c383');rect(x+7,y+2,9,2,'#c39453');rect(x+8,y+9,3,2,'#b68b52')
+    }else{
+      rect(x,y,3,8,'#437654');rect(x-3,y+2,3,4,'#c5d788');rect(x+4,y,3,5,'#b1da80')
+    }
+  }else if (type === 0) {
     baseGrass(g, ox, oy, h);
     if(S.legacy?.season==='冬'||S.legacy?.season==='秋'){
       g.fillStyle=S.legacy.season==='冬'?'#dceafa66':'#d597332e';g.fillRect(ox,oy,T,T)
@@ -1779,7 +1834,7 @@ function onCanvasClick(e) {
   const p = personAt(pt.x, pt.y);
   const tile=[Math.floor(pt.x/T),Math.floor(pt.y/T)];
   const site=S.town.sites.find(a=>a.cells.some(c=>c[0]===tile[0]&&c[1]===tile[1]));
-  if(!twistPick&&site&&!p){
+  if(!twistPick&&site&&!p&&(S.visit||!animalAt(pt))){
     if(S.visit&&dist(selfPerson(),site)>3)return travel(...tile);
     return openSite(site)
   }
@@ -1796,7 +1851,10 @@ function onCanvasClick(e) {
     }
     return;
   }
-  if (p) { selectPerson(p.id); return; }
+  const beast=animalAt(pt);
+  if(p&&beast&&selectedId===p.id){inspectAnimal(beast.id);return}
+  if (p) { selectPerson(p.id);return }
+  if(beast){inspectAnimal(beast.id);return}
   const tx = Math.floor(pt.x / T), ty = Math.floor(pt.y / T);
   if (tx < 0 || tx >= MW || ty < 0 || ty >= MH) return;
   const grave = S.people.find(q => !q.alive && q.grave && q.grave[0] === tx && q.grave[1] === ty);
@@ -1826,7 +1884,7 @@ function showCtx(e, tx, ty) {
   const menu = $('#ctxmenu');
   const point=canvasPoint(e);
   const person=personAt(point.x,point.y) || S.people.find(p=>!p.alive&&p.grave?.[0]===tx&&p.grave[1]===ty);
-  const animal=S.wild.animals.find(a=>Math.round(a.x)===tx&&Math.round(a.y)===ty);
+  const animal=animalAt(point);
   const button=(act,label,id='',extra='')=>`<button class="ctx-btn" data-act="${act}" data-id="${escAttr(id)}" ${extra}>${label}</button>`;
   const group=(name,items)=>`<details><summary class="ctx-btn">${name} <small>›</small></summary>${items}</details>`;
   const price=n=>S.mode==='free'?'':`<small>信 ${n}</small>`;
@@ -1873,7 +1931,7 @@ cv.addEventListener('mousemove', e => {
   const pt = canvasPoint(e);
   const p = personAt(pt.x, pt.y);
   hoverId = p ? p.id : null;
-  cv.style.cursor = p ? 'pointer' : (twistPick ? 'crosshair' : 'default');
+  cv.style.cursor = p||animalAt(pt) ? 'pointer' : (twistPick ? 'crosshair' : 'default');
 });
 cv.addEventListener('mouseleave', () => { hoverId = null; });
 cv.addEventListener('contextmenu', e => {
@@ -1889,6 +1947,10 @@ poll();
 let cam={x:0,y:0,z:1}, drag=null,dragged=false,route=0,moving=false;
 const selfPerson=()=>S.people.find(p=>p.id===S.visit.id);
 const dist=(p,q)=>Math.max(Math.abs(p.x-q.x),Math.abs(p.y-q.y));
+function homeView(){
+  cam={x:(CAMP[0]+.5)*T-CW/2,y:(CAMP[1]+.5)*T-CH/2,z:S.visit?2.4:1};
+  follow()
+}
 function follow(){
   if(S.visit){
     const p=pos[S.visit.id]||selfPerson();
@@ -1992,7 +2054,7 @@ async function meet(p){
   send('');
 }
 Object.assign(ACTIONS,{
-  zoomIn(){zoom(1.25)},zoomOut(){zoom(.8)},home(){cam={x:0,y:0,z:S.visit?2.4:1}},
+  zoomIn(){zoom(1.25)},zoomOut(){zoom(.8)},home(){homeView()},
   descend(){
     pauseWorld();
     panel('以何身入世？',choices([['new','化身 · 远来的旅人','取一个新名字，亲自走入河湾。'],['host','附身 · 借一双眼睛','可选择是否让宿主感知你的存在。'],
@@ -2264,9 +2326,7 @@ Object.assign(ACTIONS,{
   shapeHere(el){startIntent({action:'terraform',tile:[ctxInfo.x,ctxInfo.y],shape:el.dataset.id})},
   disasterHere(el){startIntent({action:'disaster',disaster:el.dataset.id})},
   createHere(el){story('build',{kind:el.dataset.id,pos:[ctxInfo.x,ctxInfo.y],wonder:true})},
-  animalInfo(el){
-    const a=S.wild.animals.find(q=>String(q.id)===el.dataset.id);
-    if(a)panel(a.kind,'<p>'+esc(a.species||a.kind)+' · 特性 '+a.strength+' 份</p><button class="path" data-act="packs">山海兽谱</button>')
+  animalInfo(el){inspectAnimal(el.dataset.id)
   },
   forget(el){story('forget',{id:el.dataset.id,idea:+el.dataset.idea})}
 })
@@ -2307,7 +2367,7 @@ function terrainPalette(){
   const sample=document.createElement('canvas');
   sample.width=T*4;sample.height=T;
   const pen=sample.getContext('2d',{willReadFrequently:true});
-  return Array.from({length:11},(_,type)=>{
+  return Array.from({length:14},(_,type)=>{
     pen.fillStyle=C.grass;pen.fillRect(0,0,T*4,T);
     for(let x=0;x<4;x++)drawTile(pen,x,0,type,0);
     const data=pen.getImageData(0,0,T*4,T).data;
@@ -2335,7 +2395,11 @@ function atlas(g,tiles){
     g.fillStyle=S.wild.raiders.includes(a.id)?'#ff4538':a.flying?'#ffdf79':'#d2fcff';g.fillRect(a.x*T,a.y*T,u,u)
   }
   g.fillStyle='#8e3b33';for(const a of S.town.sites)g.fillRect(a.x*T,a.y*T,T,T);
-  g.font='bold '+15/cam.z+'px serif';g.fillStyle='#26352a';g.fillText('◆ 河湾',21*T,12*T)
+  g.font='bold '+16/cam.z+'px serif';g.textAlign='center';g.lineWidth=4/cam.z;
+  for(const [name,[x,y]] of Object.entries(S.map.centres||{'河湾':CAMP})){
+    const label=(x===CAMP[0]&&y===CAMP[1]?'◆ ':'')+name;
+    g.strokeStyle='#142023cc';g.fillStyle='#fff0c6';g.strokeText(label,x*T,y*T);g.fillText(label,x*T,y*T)
+  }
 }
 function drawVillage(g){
   const r=(x,y,w,h,c)=>{g.fillStyle=c;g.fillRect(x,y,w,h)};
@@ -2399,17 +2463,23 @@ function drawFauna(g,r){
    for(let i=0;i<c.level;i++)r(29+i*3,-9,2,4,'#2a3837');
    g.restore()
  }
- const animals=z.animals.concat(Array.from({length:z.herd},(_,i)=>({kind:'羊',x:19+i%3,y:15+Math.floor(i/3)})));
+ const animals=z.animals.concat(Array.from({length:z.herd},(_,i)=>({kind:'羊',x:CAMP[0]-2+i%3,y:CAMP[1]+3+Math.floor(i/3)})));
+ drawAnimals(g,r,z,animals)
+}
+function drawAnimals(g,r,z,animals,portrait=false){
  for(const a of animals){
   const sheep=a.kind==='羊',deer=a.kind.includes('鹿'),magic=Object.values(z.spirits).includes(a.id);
   const fur=sheep?'#f4edd3':deer?'#c49357':a.kind==='火狐'?'#e67437':magic?'#dffaff':'#717485';
   g.save();g.translate(a.x*T,a.y*T);
+  if(!portrait && selectedAnimal===a.id){
+    g.strokeStyle='#ffdf92';g.lineWidth=2;g.beginPath();g.arc(16,12,25,0,Math.PI*2);g.stroke()
+  }
   if(magic){
     const color={水:'#71dcff',火:'#ff8548',土:'#efc074',雷:'#c1a3ff',风:'#93f4c2'}[a.element];
     g.strokeStyle=color;g.lineWidth=2;g.beginPath();g.ellipse(15,25,17,7,0,0,Math.PI*2);g.stroke();
     if(z.clans?.[a.pack]?.arts.length){r(14,-12,3,9,color);r(11,-9,9,3,color)}
   }
-  if(!S.visit&&a.mind&&z.clans?.[a.pack]?.chief===a.id){
+  if(!portrait&&!S.visit&&a.mind&&z.clans?.[a.pack]?.chief===a.id){
     g.save();g.font='bold 12px sans-serif';g.textAlign='center';g.lineWidth=3;
     g.strokeStyle='#182520';g.fillStyle='#ffe3a2';
     const y=a.flying?-36:-18;

@@ -21,7 +21,25 @@ def adapt(z,a):
     a.update(element=element,flying=flying,maxHp=hp,hp=hp,strength=n)
     a.setdefault('pack',a['species']+str((int(a['id'][1:])-1)//6))
 
+def preference(w,a,x,y):
+    import regions
+    kind=a['element']
+    adjacent=sum(W.tile_at(w,x+i,y+j) in regions.GROUND[kind] for i,j in
+                 ((0,0),(1,0),(-1,0),(0,1),(0,-1)) if 0<=x+i<w['map']['w'] and 0<=y+j<w['map']['h'])
+    return adjacent+5*(regions.region(w['map'],x,y)==regions.PREFER[kind])
+
+
 def habitat(w,a,r):
+    if 'regions' in w['map']:
+        import regions
+        m=w['map']
+        a['preferred']=regions.PREFER[a['element']]
+        opts=[(a['x'],a['y'])]
+        for _ in range(130):
+            x,y=r.randrange(m['w']),r.randrange(m['h'])
+            if W.walkable(w,x,y):opts.append((x,y))
+        a['x'],a['y']=max(opts,key=lambda t:preference(w,a,*t)+r.random()*2)
+        return
     tile={'土':9,'水':1}.get(a['element'])
     if not tile:return
     width,height=w['map']['w'],w['map']['h']
@@ -87,7 +105,7 @@ def setup(w):
             if W.walkable(w,x,y):break
             x=r.randrange(width)
             y=r.randrange(height)
-        if not W.walkable(w,x,y):x,y=W.nearest_walkable(w,x,y) or (21,12)
+        if not W.walkable(w,x,y):x,y=W.nearest_walkable(w,x,y) or W.camp(w)
         a.update(x=x,y=y,species=a['kind'],strength=1)
         adapt(z,a)
         habitat(w,a,r)
@@ -126,7 +144,7 @@ def evolve(w,a,old):
     adapt(z,a)
     I.resolve(w,a)
     if not a['flying'] and not W.walkable(w,a['x'],a['y']):
-        a['x'],a['y']=W.nearest_walkable(w,a['x'],a['y']) or W.CAMP
+        a['x'],a['y']=W.nearest_walkable(w,a['x'],a['y']) or W.camp(w)
     if count>=5:
         a['flying']=True
         a['kind']='巨鸟' if a['id'][0] in '风雷水' else '翼龙'

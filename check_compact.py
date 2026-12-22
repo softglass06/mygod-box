@@ -15,7 +15,7 @@ def run(page,url):
         page.wait_for_timeout(350)
         def right_click(target):
             point=page.evaluate('''id=>{
-                const p=id?(pos[id]||citizen(id)):{x:2,y:4};
+                const p=id?(pos[id]||citizen(id)):{x:CAMP[0]-7,y:CAMP[1]-4};
                 const b=cv.getBoundingClientRect();
                 return [b.left+((p.x+.5)*T-cam.x)*cam.z*b.width/CW,
                         b.top+((p.y+.5)*T-cam.y)*cam.z*b.height/CH]
