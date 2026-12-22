@@ -68,7 +68,7 @@ def decide(w,d,rnd):
         p['impression']=note
         p['impressionDay']=d
         W.mark_thought(p,note)
-        if p['watched']: W.add_notice(w,'world',p['name']+' · '+note,p['id'])
+        if p['watched'] and w.get('era') != 'oath': W.add_notice(w,'world',p['name']+' · '+note,p['id'])
     v=w.get('visit')
     if v and not W.by_id(w,v['id'])['alive']:
         w['visit']=None

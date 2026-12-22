@@ -1,5 +1,6 @@
 """凡人的身份、个人感受、注视与生死。"""
 import random
+import time
 import re
 import world as W
 from intent import Reject
@@ -118,6 +119,18 @@ def recommend(w,p,kind,text):
 
 def danger(w,p,cause):
     if not p['watched'] or not p['alive']:return False
+    if w.get('era')=='oath':
+        import oath
+        st=w.setdefault('oath',oath.default_oath())
+        if st.get('away'):
+            return False  # 神离开凡间（跨年/沉睡）：不拦阻死亡
+        queue=w.setdefault('danger',[])
+        if not any(e['pid']==p['id'] and e.get('era')=='oath' for e in queue):
+            cost=oath.protection_cost(p)
+            queue.append(dict(pid=p['id'],id=W._nid(w),cause=cause,day=w['day'],cost=cost,
+                              era='oath',due=time.time()+60,count=int(p.get('saved_count',0))+1))
+        w['speed']=0
+        return True
     if p.get('shield',0)>w['day']:return True
     queue=w.setdefault('danger',[])
     if not any(e['pid']==p['id'] for e in queue):
@@ -129,6 +142,20 @@ def resolve(w,b):
     queue=w.get('danger',[])
     if type(b.get('save')) is not bool:raise Reject('请明确选择是否帮助。')
     if not queue or queue[0]['id']!=b.get('id'):raise Reject('这次危机已经结束。')
+    if w.get('era')=='oath':
+        import oath
+        e=queue[0]
+        p=W.by_id(w,e['pid'])
+        if not b.get('save'):
+            queue.pop(0);w['speed']=0
+            if p and p.get('alive'):oath.protect_decline(w,p,e['cause'])
+            if (w.get('visit') or {}).get('id')==(p or {}).get('id'):w['visit']=None
+            return
+        if not p or not p.get('alive'):
+            queue.pop(0);return
+        oath.protect_accept(w,p,e['cause'])
+        queue.pop(0);w['speed']=0
+        return
     e=queue.pop(0)
     p=W.by_id(w,e['pid'])
     d=w['day']

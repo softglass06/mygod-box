@@ -263,6 +263,44 @@ def step(w,beasts,d,r):
                 if E.distance(b,enemy)<=5:
                     c['relations']['last']=[enemy['x'],enemy['y']]
                 goal=dict(zip(('x','y'),c['relations'].get('last',c['home'])))
+            elif b.get('flying') and w.get('era')=='oath':
+                # 入世：开智后的飞行族不再停在族地不动（独立随机源，不扰动旧世界的随机序列）
+                rr=random.Random(str(w['seed'])+':'+b['id']+':'+str(d))
+                home=dict(zip(('x','y'),c['home']))
+                if b['id']==c['chief'] and c['policy'] in ('探路','访学','互市'):
+                    visible=[p for p in people if E.distance(b,p)<=5]
+                    if visible:
+                        tgt=min(visible,key=lambda p:E.distance(b,p))
+                        C.meet(w,c,tgt,b,d)
+                        c['relations']['last']=[tgt['x'],tgt['y']]
+                        E.approach(w,b,tgt,rr)
+                        continue
+                    last=c['relations'].get('last')
+                    roam=b.get('roam')
+                    if (last and d%90<45 and E.distance(b,dict(zip(('x','y'),last)))>1):
+                        goal=dict(zip(('x','y'),last))
+                    elif not roam or d>=roam[0] or E.distance(b,dict(x=roam[1],y=roam[2]))<=1:
+                        tx=max(0,min(w['map']['w']-1,b['x']+rr.randint(-16,16)))
+                        ty=max(0,min(w['map']['h']-1,b['y']+rr.randint(-12,12)))
+                        b['roam']=[d+10,tx,ty]
+                        goal=dict(x=tx,y=ty)
+                    else:
+                        goal=dict(x=roam[1],y=roam[2])
+                else:
+                    roam=b.get('roam')
+                    far=E.distance(b,home)>10
+                    if far:
+                        goal=home
+                    elif not roam or d>=roam[0] or E.distance(b,dict(x=roam[1],y=roam[2]))<=1:
+                        tx=max(0,min(w['map']['w']-1,c['home'][0]+rr.randint(-8,8)))
+                        ty=max(0,min(w['map']['h']-1,c['home'][1]+rr.randint(-6,6)))
+                        b['roam']=[d+10,tx,ty]
+                        goal=dict(x=tx,y=ty)
+                    else:
+                        goal=dict(x=roam[1],y=roam[2])
+                E.approach(w,b,goal,rr)
+                E.approach(w,b,goal,rr)
+                continue
             elif b['id']==c['chief'] and c['policy'] in ('探路','访学','互市'):
                 visible=[p for p in people if E.distance(b,p)<=5]
                 if visible:

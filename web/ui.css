@@ -482,3 +482,64 @@ textarea.text-input{resize:vertical;min-height:74px;line-height:1.6}
 .talk-topics:has([data-back]) .talk-trail{grid-column:1;grid-row:1}
 .talk-topics[inert]{opacity:.55}
 #lines{height:min(31vh,286px);scrollbar-width:thin;scrollbar-color:#5c656b transparent}
+
+/* ------------------------------------------------------------ 入世（era='oath'） */
+body.oath #divine{display:none}
+.preset-card{
+  display:flex;flex-direction:column;gap:8px;align-items:center;text-align:center;cursor:pointer;
+  margin-top:26px;padding:24px 30px;border-radius:16px;max-width:680px;width:100%;
+  background:linear-gradient(180deg,rgba(232,200,138,.14),rgba(16,26,40,.9));
+  border:1px solid rgba(232,200,138,.5);color:var(--text);
+  transition:transform .16s ease,box-shadow .16s ease,border-color .16s ease;
+}
+.preset-card:hover{transform:translateY(-2px);border-color:var(--gold2);box-shadow:0 16px 40px rgba(0,0,0,.45)}
+.preset-title{font-family:var(--serif);font-size:26px;color:var(--gold2);letter-spacing:.12em}
+.preset-desc{font-size:13.5px;color:#cfd6df;line-height:1.7}
+.preset-note{font-size:12.5px;color:var(--muted);line-height:1.7}
+.preset-go{font-size:13px;color:#1b1308;background:linear-gradient(180deg,#f2d8a4,#d7ae69);font-weight:700;border-radius:999px;padding:5px 16px;margin-top:2px}
+details.oath-more{width:100%;max-width:860px;margin-top:18px;text-align:left}
+details.oath-more .names-grid{margin-top:16px}
+.prayer-quote{font-family:var(--serif);font-size:17px;line-height:1.85;color:#f4ecd9;margin:14px 0 4px;padding:12px 14px;border-radius:12px;background:rgba(232,200,138,.06);border:1px solid rgba(232,200,138,.22)}
+.q-opt.oath-opt.unavailable{opacity:.62;cursor:not-allowed}
+.q-opt.oath-opt.unavailable:hover{border-color:rgba(255,255,255,.1);background:rgba(255,255,255,.035)}
+.opt-auth{margin-left:6px;font-size:11.5px;font-weight:400;color:#a9c8e8;border:1px solid rgba(143,179,217,.35);border-radius:999px;padding:1px 8px}
+.opt-reason{display:block;margin-top:4px;font-size:12px;font-weight:600;color:#eaa08f}
+.pli-kind.urgent{color:#f0b0a5;border-color:rgba(224,144,127,.5);background:rgba(224,144,127,.14)}
+.receipt-lines{margin:10px 0 4px;padding:10px 14px;border-radius:10px;background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.08)}
+.receipt-lines p{margin:4px 0;font-size:13.5px;line-height:1.75;color:#d9dfe6}
+.auth-grid{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+.auth-chip{font-size:12px;padding:3px 10px;border-radius:999px;border:1px solid rgba(255,255,255,.16);color:#cfd6df;background:rgba(255,255,255,.04)}
+.auth-chip.active{color:#f0d49a;border-color:rgba(232,200,138,.4);background:rgba(232,200,138,.08)}
+.auth-chip.sealed{color:#9aa5b3;border-style:dashed}
+.auth-chip.lost{color:#f0b0a5;border-color:rgba(224,144,127,.45);background:rgba(224,144,127,.1)}
+.missive.oath-entry p{margin:6px 0;line-height:1.75}
+button.faith-chip{cursor:pointer;font-family:inherit}
+.pop-chip{display:inline-block}
+.jail-box{margin:12px 0;padding:10px 14px;border-radius:10px;border:1px solid rgba(224,144,127,.45);background:rgba(224,144,127,.1);color:#f3d5cd;font-size:13px;line-height:1.7}
+.jail-box b{color:#ffd2c4}
+.reforge-bar{display:inline-block;margin-left:4px;font-size:11.5px;color:#a9c8e8}
+
+/* 入世相遇卡：本轮结构化对话舞台 */
+.talk-stage{display:flex;flex-direction:column;gap:10px;margin:14px 0 6px;padding:12px;max-height:280px;overflow-y:auto;border-radius:12px;background:rgba(6,12,20,.55);border:1px solid rgba(255,255,255,.08)}
+.talk-stage::-webkit-scrollbar{width:6px}
+.talk-stage::-webkit-scrollbar-thumb{background:rgba(255,255,255,.14);border-radius:99px}
+.turn{display:flex;flex-direction:column;max-width:88%}
+.turn.you{align-self:flex-end;align-items:flex-end}
+.turn.npc{align-self:flex-start;align-items:flex-start}
+.turn-who{font-size:11.5px;letter-spacing:.08em;color:#c9b382;margin:0 4px 3px;display:flex;align-items:center;gap:6px}
+.turn.you .turn-who{color:#9fc3e6}
+.turn-self{color:#7f93a8}
+.turn-note{font-size:11.5px;color:#8f9aa8;margin:0 6px 3px;line-height:1.55}
+.turn-bubble{font-family:var(--serif);font-size:15.5px;line-height:1.8;padding:9px 13px;border-radius:12px;color:#f4ecd9}
+.turn.npc .turn-bubble{background:rgba(232,200,138,.08);border:1px solid rgba(232,200,138,.24);border-top-left-radius:4px}
+.turn.you .turn-bubble{background:rgba(120,170,220,.12);border:1px solid rgba(143,179,217,.32);color:#dcebf8;border-top-right-radius:4px}
+.turn.narr{align-self:center;max-width:96%;text-align:center;font-size:12.5px;line-height:1.7;color:#8f9aa8;padding:2px 8px}
+.ai-tag{margin-left:2px;font-size:10px;letter-spacing:.06em;color:#8fd0a8;border:1px solid rgba(143,208,168,.4);border-radius:999px;padding:0 6px}
+.s-tag{margin-left:8px;font-family:inherit;font-size:11px;font-weight:500;letter-spacing:.06em;color:#e6c98f;border:1px solid rgba(232,200,138,.42);border-radius:999px;padding:2px 8px;vertical-align:middle}
+.ai-note{font-size:11.5px;line-height:1.6;color:#8d8776;margin:4px 2px 0}
+.ai-note.ok{color:#8fd0a8}
+.ai-note.warn{color:#f0b0a5;background:rgba(224,144,127,.1);border:1px solid rgba(224,144,127,.35);border-radius:8px;padding:6px 10px}
+.talk-wait{font-size:12.5px;color:#c9b382;margin:10px 2px 0;letter-spacing:.06em}
+.q-opt.oath-opt.followup{border-color:rgba(232,200,138,.32);background:rgba(232,200,138,.055)}
+.fu-tag{display:inline-block;margin-right:6px;font-size:10.5px;font-weight:500;letter-spacing:.08em;color:#1b1308;background:linear-gradient(180deg,#f2d8a4,#d7ae69);border-radius:999px;padding:1px 7px;vertical-align:1px}
+.talk-clues{margin:4px 0}

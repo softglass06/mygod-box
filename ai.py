@@ -47,6 +47,26 @@ MONOLOGUE_PROMPT = """你是文字游戏《神说》里人物内心独白的撰�
 5. 只输出一个 JSON 对象：{"mood":"平静","thought":"……"}"""
 
 
+PRAYER_PROMPT = """你是文字游戏《神说》里凡人祈愿词的撰写者。根据给出的人物公开资料、结构化请求与已知信息，用第一人称写 40~90 字的中文祈愿，并给出语气。
+
+要求：
+1. 只使用资料里给出的人名、关系、事件与近况，不新增人名、地点、神迹或数字。
+2. 不要提“玩家”“AI”“系统”“设定”，不要替神明回答，也不要编造已经应验的结果。
+3. 符合人物身份、年龄与口吻；语气取 恳求、埋怨、试探、交易 之一。
+4. 只输出一个 JSON 对象：{"text":"……","tone":"恳求"}"""
+
+
+TALK_PROMPT = """你是文字游戏《神说》入世对话的台词撰写者。资料里给出了一位凡人此刻的处境、情绪，以及玩家化身刚刚做的事和本地规则已经确定的回应（local_reply）。请把对方这一次要说的话，写成自然、有生活气的中文口语。
+
+要求：
+1. 只写这位凡人开口说出的话本身：不要加引号，不要写“某某说”，不要写动作旁白。
+2. 必须保持 local_reply 的事实、意思和态度，不改变结论，不新增人名、地点、事件、神迹或数字。
+3. 不要替玩家说话，不要替神迹下结论，不要承诺未来一定会发生什么。
+4. 符合对方的年龄、身份、健康和性格；提到“神”时用凡人自己的说法。
+5. 不要提“玩家”“AI”“系统”“设定”“资料”。
+6. 长度 15~90 字。只输出一个 JSON 对象：{"reply":"……"}"""
+
+
 def _parse_json(text):
     if not isinstance(text, str):
         return None
@@ -204,3 +224,38 @@ class AI:
 
     def monologue(self, context):
         return self.chat_json(MONOLOGUE_PROMPT, context, max_tokens=300, timeout=24)
+
+    def talk_text(self, payload):
+        """入世 S 级人物对话润色：只返回 {'reply': str}；失败或格式不对返回 None 并写入 last_error。"""
+        obj = self.chat_json(TALK_PROMPT, payload, max_tokens=220, timeout=20)
+        if not isinstance(obj, dict):
+            if not self.last_error:
+                self.last_error = '模型没有返回可用台词'
+            return None
+        text = obj.get('reply')
+        if not isinstance(text, str):
+            self.last_error = '模型返回格式不对（缺少 reply）'
+            return None
+        text = text.strip().strip('“”"「」').strip()
+        if not (2 <= len(text) <= 200):
+            self.last_error = '模型返回的台词过短或过长'
+            return None
+        if any(bad in text for bad in ('玩家', 'AI', '系统', '设定')):
+            self.last_error = '模型台词里出现了不该有的词'
+            return None
+        self.last_error = ''
+        return {'reply': text}
+
+    def prayer_text(self, payload):
+        """入世祈愿文本：只写台词，返回 {'text','tone'}；失败或格式不对返回 None。"""
+        obj = self.chat_json(PRAYER_PROMPT, payload, max_tokens=220, timeout=20)
+        if not isinstance(obj, dict):
+            return None
+        text = obj.get('text')
+        if not isinstance(text, str):
+            return None
+        text = text.strip()
+        if not (4 <= len(text) <= 160):
+            return None
+        tone = str(obj.get('tone') or '').strip()[:8]
+        return {'text': text[:160], 'tone': tone}

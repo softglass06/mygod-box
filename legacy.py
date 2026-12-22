@@ -258,6 +258,7 @@ def daily(w,d,r,alive):
             p=W.by_id(w,f['owner']) or adults[0]
             yield0=round((24+p['skill']*2+p['tools'])*f['soil']/100*r.uniform(.7,1.3))
             if d<w['weather']['drought_until'] or d<w['weather']['flood_until']:yield0//=2
+            if d<w['weather'].get('fertile_until',0):yield0=round(yield0*1.5)
             s['harvest']+=yield0
             w['stockpile']+=yield0
             f.update(sown=False,soil=max(45,f['soil']-4) if p['skill']<4 else min(100,f['soil']+3))

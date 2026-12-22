@@ -39,7 +39,7 @@ ASSETS = {
     '/ui.css': ('ui.css', 'text/css'),
     '/app.js': ('app.js', 'text/javascript'),
 }
-ACTIONS = {'story','land','probe','silence','archive','enter','leave','walk','talk','journal','start', 'reset', 'speed', 'config', 'intent', 'answer', 'confirm', 'cancel', 'watch', 'monologue'}
+ACTIONS = {'story','land','probe','silence','archive','enter','leave','walk','talk','journal','start', 'reset', 'speed', 'config', 'intent', 'answer', 'confirm', 'cancel', 'watch', 'monologue', 'prayer', 'oath'}
 
 
 # 进程启动时缓存标识，磁盘上的程序被更新后仍能识别旧进程。
@@ -171,6 +171,40 @@ def identify(port):
         conn.close()
 
 
+def read_session_port(directory):
+    try:
+        port = int((Path(directory) / 'session.port').read_text('ascii'))
+        return port if 0 < port <= 65535 else None
+    except (OSError, ValueError):
+        return None
+
+
+def request_quit(port, timeout=10):
+    """请旧的同一存档实例保存并退出（/api/quit 会先保存世界）。"""
+    import urllib.request
+    req = urllib.request.Request(f'http://127.0.0.1:{port}/api/quit', data=b'{}',
+                                 headers={'Content-Type': 'application/json'}, method='POST')
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as response:
+            return response.status == 200
+    except Exception:
+        return False
+
+
+def retire_old_instance(port, wait=20):
+    """旧版本（build 不同）仍在后台跑同一存档时：让它存档退出，给新版本让路。"""
+    if not identify(port):
+        return True
+    if not request_quit(port):
+        return False
+    deadline = time.monotonic() + wait
+    while time.monotonic() < deadline:
+        if not identify(port):
+            return True
+        time.sleep(0.15)
+    return False
+
+
 @contextmanager
 def instance(directory):
     # 锁覆盖整个存档会话，进程异常退出时系统自动释放。
@@ -192,47 +226,51 @@ def instance(directory):
 
 
 def launch(args, directory):
-    with instance(directory) as marker:
-        if marker is None:
-            for _ in range(20):
-                try:
-                    port = int((Path(directory) / 'session.port').read_text('ascii'))
-                    if 0 < port <= 65535 and identify(port):
-                        if same_build(port):
-                            return reopen(args, port)
-                        break
-                except (OSError, ValueError):
-                    pass
+    directory = str(directory)
+    Path(directory).mkdir(parents=True, exist_ok=True)
+    retired = False
+    for _ in range(40):
+        old = read_session_port(directory)
+        if old and identify(old):
+            if same_build(old):
+                return reopen(args, old)
+            if not retired:
+                retired = True
+                if retire_old_instance(old):
+                    continue
+                raise OSError('后台仍在运行另一版本，且未能自动保存退出。请关闭旧的游戏窗口后再启动。')
+        with instance(directory) as marker:
+            if marker is None:
                 time.sleep(0.15)
-            else:
-                raise OSError('这个世界正在另一个进程中运行，暂时没有响应。请稍后再试。')
-            raise OSError('后台仍在运行另一版本。请在原游戏的设置中保存并退出，再启动新版。仅关闭网页不会退出游戏。')
-        try:
-            srv = LocalServer(args.port, directory)
-        except OSError as exc:
-            if exc.errno not in (errno.EADDRINUSE, 10048):
-                raise
-            owner = identify(args.port)
-            if owner and args.data is None:
-                if getattr(sys,'frozen',False) and os.name=='nt' and not args.no_browser:
-                    import ctypes
-                    ctypes.windll.user32.MessageBoxW(None,
-                        '旧版游戏仍在运行。请先从旧版设置里保存并退出，或关闭旧程序，再打开最新版。为保护存档，本次不会启动第二个世界。',
-                        '神说 · 检测到旧版',0x40)
-                    return
-                return reopen(args, args.port)
-            if owner is None and args.data is None:
-                raise OSError('端口被占用，无法确认旧版是否仍在运行。请退出旧版后重试。')
-            srv = LocalServer(0, directory)
-        with srv:
-            marker.write_text(str(srv.server_port), 'ascii')
+                continue
             try:
-                reopen(args, srv.server_port)
-                srv.serve_forever(poll_interval=0.25)
-            except KeyboardInterrupt:
-                pass
-            finally:
-                marker.unlink(missing_ok=True)
+                srv = LocalServer(args.port, directory)
+            except OSError as exc:
+                if exc.errno not in (errno.EADDRINUSE, 10048):
+                    raise
+                owner = identify(args.port)
+                if owner and args.data is None:
+                    if getattr(sys, 'frozen', False) and os.name == 'nt' and not args.no_browser:
+                        import ctypes
+                        ctypes.windll.user32.MessageBoxW(None,
+                            '检测到一个旧版游戏实例。请先从旧版设置里保存并退出，或关闭旧程序，再重新打开。',
+                            '神说 · 检测到旧版', 0x40)
+                        return
+                    return reopen(args, args.port)
+                if owner is None and args.data is None:
+                    raise OSError('端口被占用，无法确认旧版是否仍在运行。请退出旧版后重试。')
+                srv = LocalServer(0, directory)
+            with srv:
+                marker.write_text(str(srv.server_port), 'ascii')
+                try:
+                    reopen(args, srv.server_port)
+                    srv.serve_forever(poll_interval=0.25)
+                except KeyboardInterrupt:
+                    pass
+                finally:
+                    marker.unlink(missing_ok=True)
+            return
+    raise OSError('这个世界正在另一个进程中运行，暂时没有响应。请稍后再试。')
 
 
 def reopen(args, port):

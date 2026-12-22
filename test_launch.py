@@ -1,4 +1,5 @@
-import tempfile, unittest, threading
+import tempfile, unittest, threading, time
+from pathlib import Path
 from http.server import HTTPServer,BaseHTTPRequestHandler
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -10,10 +11,35 @@ class Launch(unittest.TestCase):
             args=SimpleNamespace(port=19744,data=tmp,no_browser=True)
             with server.instance(tmp) as marker:
                 marker.write_text('19744',encoding='ascii')
-                with patch.object(server,'identify',return_value=True), patch.object(server,'same_build',return_value=False), patch.object(server,'reopen') as reopen:
+                with patch.object(server,'identify',return_value=True), patch.object(server,'same_build',return_value=False), patch.object(server,'request_quit',return_value=False), patch.object(server,'reopen') as reopen:
                     with self.assertRaisesRegex(OSError,'另一版本'):
                         server.launch(args,tmp)
                     reopen.assert_not_called()
+
+    def test_auto_retire_old_build(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            old=server.LocalServer(0,tmp)
+            worker=threading.Thread(target=old.serve_forever,daemon=True)
+            worker.start()
+            try:
+                deadline=time.time()+3
+                while server.identify(old.server_port) is not True and time.time()<deadline:
+                    time.sleep(0.05)
+                (Path(tmp)/'session.port').write_text(str(old.server_port),'ascii')
+                args=SimpleNamespace(port=0,data=tmp,no_browser=True)
+                seen={}
+                def fake_serve(self,*a,**k):
+                    seen['port']=self.server_port
+                with patch.object(server,'same_build',return_value=False), patch.object(server,'reopen') as reopen, patch.object(server.LocalServer,'serve_forever',fake_serve):
+                    server.launch(args,tmp)
+                worker.join(5)
+                self.assertFalse(worker.is_alive(),'旧实例应已保存退出')
+                reopen.assert_called_once()
+                self.assertNotEqual(seen.get('port'),old.server_port)
+            finally:
+                if worker.is_alive():
+                    old.shutdown()
+                old.server_close()
 
     def test_occupied(self):
         with tempfile.TemporaryDirectory() as tmp:

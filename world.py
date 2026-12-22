@@ -58,13 +58,14 @@ SHAPE_DESC = {
 }
 PLACES = ['营地旁', '河边', '林边']
 
-PRAYER_KINDS = ['food', 'love', 'family', 'sick', 'grief', 'conflict', 'faith', 'peace']
+PRAYER_KINDS = ['food', 'love', 'family', 'sick', 'grief', 'conflict', 'faith', 'peace', 'rain', 'punish']
 PRAYER_LABEL = {'thanks':'感恩',
     'food': '求食', 'love': '求缘', 'family': '为家人', 'sick': '求愈',
     'grief': '思念', 'conflict': '索还本心', 'faith': '问道', 'peace': '平安',
+    'rain': '求雨', 'punish': '求罚',
 }
 PRAYER_PAIN = {'conflict': 78, 'grief': 72, 'sick': 68, 'food': 55, 'love': 44,
-               'family': 38, 'faith': 25, 'peace': 18}
+               'family': 38, 'faith': 25, 'peace': 18, 'rain': 36, 'punish': 40}
 PRAYER_EXPIRE = 14
 
 STEAM = [
@@ -351,13 +352,16 @@ def upgrade(w):
         pr.setdefault('kind', 'peace')
         pr.setdefault('about', None)
     legacy.setup(w)
+    if w.get('era') == 'oath':
+        import oath
+        oath.upgrade_world(w)
     return w
 
 
 # ----------------------------------------------------------------------------
 # 建世
 # ----------------------------------------------------------------------------
-def create_world(seed, mode='free', names=None):
+def create_world(seed, mode='free', names=None, era=None):
     names = list('abcd' if names is None else names) + ['', '', '', '']
     tiles, spots = make_map(seed)
     w = {
@@ -405,6 +409,9 @@ def create_world(seed, mode='free', names=None):
         for item in p['journal']+p['memory']:
             for tpl,q in zip(INITIAL,w['people']):
                 item['text']=item['text'].replace(tpl['name'],q['name'])
+    if mode == 'faith' and era == 'oath':
+        import oath
+        oath.init_world(w)
     return w
 
 
@@ -486,8 +493,11 @@ def advance_day(w):
             p['hunger'] = round(max(0,min(100.0, p['hunger'] + deficit)),1)
 
     # 2. 祈祷：过期、触发
+    oath_world = w.get('era') == 'oath'
     for p in alive:
         if p['prayer']:
+            if oath_world:
+                continue  # 入世由 oath.daily 统一过期结算
             pr = next((x for x in w['prayers'] if x['id'] == p['prayer']), None)
             if pr and not pr['answered'] and d - pr['day'] >= PRAYER_EXPIRE+pr.get('resonance',0)*2:
                 pr['expired'] = True
@@ -500,6 +510,10 @@ def advance_day(w):
                 p['faith'] = max(0.0, p['faith'] - 6)
                 add_memory(p, d, '我跪了很久，没有人回答。')
         else:
+            if oath_world:
+                import oath
+                oath.daily_prayer_trigger(w, p, d, rnd)
+                continue
             grief = p.get('grief_until', 0) >= d
             hungry = p['hunger'] >= 45
             conflicted = p.get('conflict') and d - p.get('twist_day', 0) < 12
@@ -547,6 +561,8 @@ def advance_day(w):
                 add_notice(w, 'heal', f"{p['name']}的寒热退了。", p['id'])
             else:
                 risk = 0.015 * (2 if p.get('meatDays',0)>30 else 1) * (0.25 if has_med else 1.0) * (0.5 if w['altars'] else 1.0)
+                if d < w.get('weather', {}).get('ward_until', 0): risk *= 0.1
+                if p.get('water_ward') or any(q.get('alive') and q.get('water_ward') and q.get('family') == p.get('family') for q in w['people']): risk *= 0.5
                 if rnd.random() < risk:
                     kill(w, p, d, '死于瘟疫', rnd)
                 continue
@@ -578,10 +594,14 @@ def advance_day(w):
         p['mood'] = mood_of(w, p, d)
     if alive and has_invention(w,'水车'):
         w['stockpile']+=2
-    rate = sum((p['faith'] / 100.0) * 0.2 for p in alive) + 0.6 * len(w['altars']) + faith_bonus(w)
-    w['faith_rate'] = round(rate, 3)
-    if w['mode'] == 'faith':
-        w['faith_pool'] = min(999.0, w['faith_pool'] + rate)
+    if oath_world:
+        import oath
+        oath.daily_faith(w)
+    else:
+        rate = sum((p['faith'] / 100.0) * 0.2 for p in alive) + 0.6 * len(w['altars']) + faith_bonus(w)
+        w['faith_rate'] = round(rate, 3)
+        if w['mode'] == 'faith':
+            w['faith_pool'] = min(999.0, w['faith_pool'] + rate)
     w['year'] = 1 + (d - 1) // YEAR_DAYS
 
     # 7. 蒸汽造物与职业发展
@@ -590,18 +610,23 @@ def advance_day(w):
         check_inventions(w, d, rnd)
     if not s or s['progress']>=100*s['pace']:development(w, d, rnd)
     souls.daily(w,d)
+    if oath_world:
+        import oath
+        oath.daily(w, d, rnd)
 
     # 7.5 若求缘的对象已经真心爱上了祈祷者，这份祈祷自然应验
-    for pr, owner in list(_open_prayer_records(w)):
-        if pr.get('kind') == 'love' and pr.get('about'):
-            q = by_id(w, pr['about'])
-            if q and q['alive'] and q['rel'].get(owner['id'], {}).get('love', 0) >= 75:
-                answer_prayer(w, owner)
+    if not oath_world:
+        for pr, owner in list(_open_prayer_records(w)):
+            if pr.get('kind') == 'love' and pr.get('about'):
+                q = by_id(w, pr['about'])
+                if q and q['alive'] and q['rel'].get(owner['id'], {}).get('love', 0) >= 75:
+                    answer_prayer(w, owner)
 
-    # 8. 被关注者：定期心语
-    for p in alive:
-        if p['watched'] and not p['thought_pending'] and d - p['thought_day'] >= 18:
-            p['thought_pending'] = '这些日子'
+    # 8. 被关注者：定期心语（入世不展示心语）
+    if not oath_world:
+        for p in alive:
+            if p['watched'] and not p['thought_pending'] and d - p['thought_day'] >= 18:
+                p['thought_pending'] = '这些日子'
 
     # 清理过旧的祈祷记录
     w['prayers'] = [x for x in w['prayers'] if (not (x['answered'] or x['expired'])) or d - x['day'] < 100][-80:]
@@ -628,11 +653,15 @@ def find_crush(w, p):
 
 
 def prayer_summary(w,p,pr):
+    if w.get('era') == 'oath':
+        import oath
+        return f'（{p["name"]}祈祷{oath.request_wish(w, p, pr)}）'
     kind=pr.get('kind','peace')
     target=by_id(w,pr.get('about'))
     name=p['name']
     wish={'thanks':'感谢救命之恩','food':'丰收','sick':'病愈','family':'家人衣食无忧','faith':'得到神的指引',
-          'peace':'平安','conflict':'找回本心','grief':'再见逝去的亲人','love':'两情相悦'}.get(kind,'平安')
+          'peace':'平安','conflict':'找回本心','grief':'再见逝去的亲人','love':'两情相悦',
+          'rain':'一场雨','punish':'降罚于仇人'}.get(kind,'平安')
     if kind=='love' and target:
         wish=f"让{target['name']}爱上{name}"
     if kind=='grief' and 0<=pr['day']-p.get('heartbroken',-100)<30:
@@ -697,6 +726,9 @@ def _prayer_text(w, p, d, rnd, kind, about):
 
 
 def start_prayer(w, p, d, rnd, kind=None, about=None):
+    if w.get('era') == 'oath':
+        import oath
+        return oath.new_prayer(w, p, d, rnd, kind=kind, about=about)
     if kind is None:
         if is_sick(w, p):
             kind = 'sick'
@@ -750,6 +782,9 @@ def start_prayer(w, p, d, rnd, kind=None, about=None):
 
 
 def dismiss(w,p,pr):
+    if w.get('era') == 'oath':
+        import oath
+        return oath.expire_prayer(w, p, pr)
     pr.update(expired=True,dismissed=True)
     p['prayer']=None
     if p['state']=='pray':
@@ -762,6 +797,8 @@ def dismiss(w,p,pr):
 
 
 def answer_prayer(w, p, d=None):
+    if w.get('era') == 'oath':
+        return False  # 入世中祈愿只由 oath.resolve_prayer 结算
     if not p or not p.get('prayer'):
         return False
     pr = next((x for x in w['prayers'] if x['id'] == p['prayer']), None)
@@ -1005,6 +1042,8 @@ def forage_gain(w, p, d):
         gain = int(round(gain * 1.75))
     if d < w['weather'].get('drought_until', 0) or d < w['weather'].get('flood_until', 0):
         gain = max(2, gain // 2)
+    if d < w['weather'].get('fertile_until', 0):
+        gain = int(round(gain * 1.5))
     return max(1,gain-1) if p.get("meatDays",0)>30 else gain
 
 
@@ -1170,6 +1209,10 @@ def form_couple(w, a, b, d):
     add_memory(a, d, f'我和{b["name"]}在营火边牵起了手。')
     add_memory(b, d, f'我和{a["name"]}在营火边牵起了手。')
     add_notice(w, 'couple', f'{a["name"]}与{b["name"]}在营火边牵起了手。', a['id'])
+    if w.get('era') == 'oath':
+        import oath
+        oath.add_world_event(w, 'couple', f'{a["name"]}与{b["name"]}在营火边牵起了手。',
+                             pids=[a['id'], b['id']])
     add_fx(w, 'hearts', a=a['id'], b=b['id'], life=14)
     mark_thought(a, '牵起了手')
     mark_thought(b, '牵起了手')
@@ -1234,6 +1277,9 @@ def spawn_child(w, father, mother, d, rnd):
         legacy.traits(w,p)
         if w['legacy']['kin']=='risk' and legacy.close(father,mother) and rnd.random()<.35:p['lifespan']//=2
     w['people'].append(p)
+    if w.get('era') == 'oath':
+        import oath
+        oath.init_person(w, p)
     add_memory(father, d, f'我们的孩子{boy_girl(sex)}取名{nm}。')
     add_memory(mother, d, f'我们的孩子{boy_girl(sex)}取名{nm}。')
     return p
@@ -1304,6 +1350,9 @@ def kill(w, p, d, cause, rnd=None,confirmed=False):
         if rv and rv['love'] >= 65 and q is not partner:
             add_memory(q, d, f'{p["name"]}不在了。心里空了一块。')
             q['grief_until'] = max(q['grief_until'], d + 8)
+    if w.get('era') == 'oath':
+        import oath
+        oath.on_death(w, p, d, cause)
 
 
 # ----------------------------------------------------------------------------
@@ -1333,7 +1382,7 @@ def release_twist(w,a):
     mark_thought(a,'重获本心')
 
 
-def apply_twist(w, a, b, layer, d):
+def apply_twist(w, a, b, layer, d, auto_answer=True):
     release_twist(w,a)
     a['mindRev']=a.get('mindRev',0)+1
     rv = a['rel'].setdefault(b['id'], {'love': 0.0, 'trust': 0.0, 'hate': 0.0})
@@ -1421,10 +1470,12 @@ def apply_twist(w, a, b, layer, d):
     add_notice(w, 'miracle', f'你把{a["name"]}对{b["name"]}的爱，扭向了「{layer}」。', a['id'])
     mark_thought(a, f'被扭曲了{layer}')
     mark_thought(b, f'{a["name"]}的注视')
-    # 若有人的求缘祈祷是“让 a 爱上自己”，此刻得到回应
+    # 若有人的求缘祈祷是“让 a 爱上自己”，此刻得到回应（入世由 oath 统一结算，不自动应验）
     import encounters
-    wished=any(owner==b and pr['kind']=='love' and pr.get('about')==a['id'] for pr,owner in _open_prayer_records(w))
-    if wished:answer_prayer(w,b)
+    wished=False
+    if auto_answer and w.get('era') != 'oath':
+        wished=any(owner==b and pr['kind']=='love' and pr.get('about')==a['id'] for pr,owner in _open_prayer_records(w))
+        if wished:answer_prayer(w,b)
     encounters.twisted(w,a,b,layer,old_love,wished)
 
 
@@ -1506,6 +1557,7 @@ def do_harvest(w, d):
 
 def do_rain(w, d):
     w['weather']['rain_until'] = d + 20
+    w['weather']['last_rain'] = d
     w['stockpile'] = round(w['stockpile'] + 14, 1)
     for p in alive_people(w):
         p['faith'] = min(100.0, p['faith'] + 2)
@@ -1560,7 +1612,7 @@ def do_disaster(w, kind, d, rnd=None):
         add_fx(w, 'disaster', tile=[camp(w)[0]+4,camp(w)[1]+0], life=20)
     elif kind == '瘟疫':
         w['weather']['plague_until'] = d + 20
-        pool = [q for q in alive if age_years(w, q) >= 8]
+        pool = [] if d < w['weather'].get('ward_until', 0) else [q for q in alive if age_years(w, q) >= 8]
         rnd.shuffle(pool)
         sick = pool[:min(3, len(pool))]
         for q in sick:
@@ -2021,6 +2073,9 @@ def activity_text(w, p):
 
 
 def person_view(w, p, index=None):
+    if w.get('era') == 'oath':
+        import oath
+        return oath.person_view(w, p)
     import souls
     alive = p['alive']
     partner = by_id(w, p['partner']) if p.get('partner') else None
@@ -2073,6 +2128,9 @@ def person_view(w, p, index=None):
 
 
 def prayer_entries(w):
+    if w.get('era') == 'oath':
+        import oath
+        return oath.prayer_entries(w)
     out = []
     for pr, p in _open_prayer_records(w):
         kind = pr.get('kind', 'peace')
@@ -2101,7 +2159,7 @@ def snapshot(w):
     steam = w.get('steam', {'insight': 0, 'inventions': []})
     inv_names = {x['key'] for x in steam.get('inventions', [])}
     next_spec = next((s for s in STEAM if s['key'] not in inv_names), None)
-    return {
+    snap = {
         'legacy':legacy.summary(w),
         'returnNews':w.get('returnNews'),'wild':__import__('wild').init(w),'town':town.view(w),'danger':w.get('danger',[]),'letters':[e for e in w.get('letters',[]) if e['kind'] not in ('荐','大事')],
         'highlights':[e for e in w.get('letters',[]) if e['kind'] in ('荐','大事') and not e.get('topic','').startswith('愿')],
@@ -2127,6 +2185,18 @@ def snapshot(w):
         'notices': w['notices'][-12:],
         'fx': [f for f in w['fx'] if f['until'] >= w['day']],
     }
+    if w.get('era') == 'oath':
+        import oath
+        snap['era'] = 'oath'
+        snap['oldFaith'] = False
+        snap['letters'] = []
+        snap['highlights'] = []
+        snap['prayers'] = oath.prayer_entries(w)
+        snap['oath'] = oath.snapshot_info(w)
+    else:
+        snap['era'] = None
+        snap['oldFaith'] = w.get('mode') == 'faith'
+    return snap
 
 
 def context_for_ai(w):

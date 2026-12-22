@@ -10,6 +10,7 @@ from pathlib import Path
 import ai
 import re
 import mortal
+import oath
 import land
 from copy import deepcopy
 import intent
@@ -47,6 +48,8 @@ class Game:
         self._tick_thread.start()
         self._thought_thread = threading.Thread(target=self._thought_loop, daemon=True)
         self._thought_thread.start()
+        self._oath_thread = threading.Thread(target=self._oath_ai_loop, daemon=True)
+        self._oath_thread.start()
 
     def close(self):
         self._stop.set()
@@ -111,7 +114,10 @@ class Game:
         deadline=time.monotonic()+.05
         for _ in range(40):
             world.advance_day(w)
-            if w['day']>=trip['end'] or w.get('danger') or not world.alive_people(w):
+            stop = w['day']>=trip['end'] or w.get('danger') or not world.alive_people(w)
+            if w.get('era')=='oath' and (w.get('oath') or {}).get('pending_descent'):
+                stop = True  # 年末神临之约：先停在年末处理下凡
+            if stop:
                 self._finish_journey()
                 break
             if time.monotonic()>=deadline:break
@@ -122,8 +128,16 @@ class Game:
     def _finish_journey(self):
         if not self.journey:return
         trip,self.journey=self.journey,None
-        self.world['returnNews']=dict(days=self.world['day']-trip['begin'],start=trip['population'],
-                                      end=len(world.alive_people(self.world)))
+        w=self.world
+        if w.get('era')=='oath':
+            w['returnNews']=oath.return_summary(w,trip)
+            st=w.setdefault('oath',oath.default_oath())
+            st['away']=False
+            st['absence']=None
+            w.setdefault('oath',{}).setdefault('absence_deaths',[])
+        else:
+            w['returnNews']=dict(days=w['day']-trip['begin'],start=trip['population'],
+                                 end=len(world.alive_people(w)))
 
     def _tick_loop(self):
         last = time.monotonic()
@@ -139,6 +153,14 @@ class Game:
                     self.pending=None
                 if not self.world or self.pending:
                     continue
+                if self.world.get('era')=='oath' and self.world.get('danger'):
+                    e0=self.world['danger'][0]
+                    if e0.get('era')=='oath' and e0.get('due',0)<time.time():
+                        try:souls.resolve(self.world,{'id':e0['id'],'save':False})
+                        except Exception:pass
+                        self.rev+=1
+                        self._dirty=True
+                        continue
                 if self.journey:
                     try:self._journey_step()
                     except Exception:
@@ -259,6 +281,96 @@ class Game:
             self._dirty = True
         return {'mood': mood, 'thought': thought, 'src': src}
 
+    # ------------------------------------------------------------------ 入世 AI 后台
+    def _oath_ai_loop(self):
+        """锁外调用 AI 写祈愿文本；回来后校验世界、人物、祈愿是否仍有效。"""
+        while not self._stop.is_set():
+            time.sleep(0.12)
+            task = None
+            with self.lock:
+                w = self.world
+                if w and w.get('era') == 'oath' and not self.pending and not self.journey:
+                    q = (w.get('oath') or {}).get('ai_tasks')
+                    if q:
+                        if self.ai.configured():
+                            task = q.pop(0)
+                        else:
+                            q.clear()
+            if not task:
+                continue
+            try:
+                self._generate_prayer_text(task)
+            except Exception:
+                pass
+
+    def _oath_talk_ai(self, data, payload):
+        """S 级人物对话：锁外调用 AI 润色对方台词；失败保留本地台词并回传错误提示。"""
+        npc_turn = payload.pop('_npc_turn', None)
+        info = {'sClass': True, 'used': False, 'configured': self.ai.configured(), 'error': ''}
+        if not info['configured']:
+            data['ai'] = info
+            return data
+        obj = self.ai.talk_text(payload)
+        reply = obj.get('reply') if isinstance(obj, dict) else None
+        if isinstance(reply, str) and reply.strip():
+            turns = list(data.get('turns') or [])
+            if isinstance(npc_turn, int) and 0 <= npc_turn < len(turns):
+                turns[npc_turn] = dict(turns[npc_turn], text=reply.strip(), ai=True)
+            data['turns'] = turns
+            data['line'] = oath._join_turns(turns)
+            info['used'] = True
+        else:
+            info['error'] = self.ai.last_error or '调用失败'
+        data['ai'] = info
+        return data
+
+    def _generate_prayer_text(self, task):
+        if not isinstance(task, dict) or task.get('kind') != 'prayer_text':
+            return None
+        with self.lock:
+            origin = self.world
+            if not origin or origin.get('era') != 'oath':
+                return None
+            pr = next((x for x in origin.get('prayers', []) if x['id'] == task.get('prayer')), None)
+            p = world.by_id(origin, task.get('pid'))
+            if not pr or not p or not p['alive'] or p.get('prayer') != pr['id']:
+                return None
+            if pr.get('answered') or pr.get('expired') or pr.get('twisted'):
+                return None
+            if pr.get('day') != task.get('day') or p.get('mindRev', 0) != task.get('mindRev', 0):
+                return None
+            payload = oath.prayer_ai_payload(origin, p, pr)
+            pr_id = pr['id']
+            pid = p['id']
+            day = pr['day']
+            rev = task.get('mindRev', 0)
+        obj = self.ai.prayer_text(payload)
+        text = ''
+        if isinstance(obj, dict) and isinstance(obj.get('text'), str):
+            text = obj['text'].strip()
+        if not (4 <= len(text) <= 160):
+            return None
+        with self.lock:
+            w = self.world
+            if not w or w is not origin or w.get('era') != 'oath':
+                return None
+            pr2 = next((x for x in w.get('prayers', []) if x['id'] == pr_id), None)
+            p2 = world.by_id(w, pid)
+            if not pr2 or not p2 or not p2['alive'] or p2.get('prayer') != pr_id:
+                return None
+            if pr2.get('answered') or pr2.get('expired') or pr2.get('twisted'):
+                return None
+            if pr2.get('day') != day or p2.get('mindRev', 0) != rev:
+                return None
+            pr2['text'] = text[:160]
+            pr2['text_src'] = 'ai'
+            self.rev += 1
+            self._dirty = True
+        return True
+
+    def _is_oath(self):
+        return bool(self.world and self.world.get('era') == 'oath')
+
     # ------------------------------------------------------------------ 状态
     def state(self):
         with self.lock:
@@ -267,6 +379,8 @@ class Game:
                 return dict(base, started=False)
             snap = world.snapshot(self.world)
             if self.world.get('visit'):
+                if self.world.get('era')=='oath':
+                    return dict(base,started=True,**oath.avatar_view(self.world,snap))
                 import presence
                 return dict(base,started=True,**presence.view(self.world,snap))
             snap['land']=land.view(self.world)
@@ -276,17 +390,36 @@ class Game:
     # ------------------------------------------------------------------ 对外动作
     def handle(self, action, body):
         if action=='talk':
+            if self._is_oath():
+                with self.lock:
+                    data = self.oath_avatar('talk', body)
+                    payload = data.pop('_ai_payload', None) if isinstance(data, dict) else None
+                if payload:
+                    data = self._oath_talk_ai(data, payload)
+                return data
             with self.lock:
                 if self._require().get('danger'):raise Reject('请先处理危机。')
                 data=mortal.handle(self,action,body)
                 draft=data.pop('_draft',None)
             return mortal.express(self,data,draft) if draft else data
+        if action=='prayer':
+            with self.lock:
+                return self.oath_prayer(body)
+        if action=='oath':
+            with self.lock:
+                return self.oath_command(body)
         if action=='probe':
             if not self.ai.configured(): raise Reject('请填写密钥并启用 AI。')
             result=self.ai.chat_json('你是村里人，只说一句简短的问候。','你好',max_tokens=128,timeout=20,dialogue=True)
             ok=isinstance(result,dict) and bool(result.get('reply'))
             return {'ok':ok,'message':'连接成功，模型已返回对话台词。' if ok else self.ai.last_error or '接口已响应，但测试格式不正确。','ai':self.ai.status()}
         with self.lock:
+            if self._is_oath() and action in ('enter','leave','walk'):
+                return self.oath_avatar(action, body)
+            if self._is_oath() and action in ('decree','intent','answer','confirm','monologue','land','silence'):
+                raise Reject('入世之中，你只能回应世人的祈愿。')
+            if self._is_oath() and action in ('archive','journal'):
+                raise Reject('入世中不查阅私密记录。')
             if self.world and self.world.get('visit') and action not in ('archive','journal','walk','leave','speed','config','reset'):
                 if not (action=='story' and body.get('op')=='rescue'):raise Reject('请先返回俯瞰。')
             if action=='story' and body.get('op')=='seen':
@@ -303,6 +436,8 @@ class Game:
             if action=='story':
                 w=self._require()
                 op=body.get('op')
+                if self._is_oath() and op not in ('rescue','away','seen'):
+                    raise Reject('入世不能直接施为。')
                 if op=='rescue':souls.resolve(w,body)
                 elif self.pending or w.get('visit'):raise Reject('请先结束神谕或返回俯瞰。')
                 elif op=='away':
@@ -311,6 +446,10 @@ class Game:
                     before=w['day']
                     start=len(world.alive_people(w))
                     w['speed']=0
+                    if w.get('era')=='oath':
+                        st=w.setdefault('oath',oath.default_oath())
+                        st['away']=True
+                        st['absence']={'since':before,'population':start}
                     self.journey=dict(begin=before,end=before+years*world.YEAR_DAYS,population=start)
                     self._acc=0
                 elif op=='relic':
@@ -340,6 +479,7 @@ class Game:
                     p=world.by_id(w,body.get('id'))
                     if p:p['ideas']=[x for x in p.get('ideas',[]) if x['id']!=body.get('idea')]
                 elif op=='build':town.build(w,body)
+                elif self._is_oath():raise Reject('入世不能直接施为。')
                 else:raise Reject('未知操作')
                 w.pop('undo',None)
                 self.rev+=1
@@ -404,6 +544,10 @@ class Game:
         mode = body.get('mode')
         if mode not in ('free', 'faith'):
             raise Reject('需要先选择超脱或入世。')
+        # 入世新世界用 era='oath' 明确开启新规则；旧调用（不带 era）与超脱保持旧规则。
+        era = 'oath' if (mode == 'faith' and body.get('era') == 'oath') else None
+        if era == 'oath' and body.get('origin') not in (None, '', 'create'):
+            raise Reject('入世新世界从创世开始，不能跳过四年往事。')
         names = body.get('names')
         if not isinstance(names, list):
             names = list('abcd')
@@ -411,12 +555,17 @@ class Game:
         names += ['']*(4-len(names))
         if body.get('fate') in ('random','strangers'):
             names=['' if n==v else n for n,v in zip(names,'abcd')]
-        w = world.create_world(secrets.randbits(32), mode, names)
+        w = world.create_world(secrets.randbits(32), mode, names, era=era)
         souls.setup(w,body)
         town.init(w,body)
         import legacy
         legacy.setup(w,body)
+        if era == 'oath':
+            oath.ensure_world(w)
         mortal.begin(w,body)
+        if era == 'oath':
+            world.add_notice(w, 'world', '入世 · 世人向你祈祷。回应什么，人间就长出什么。')
+            oath.upgrade_world(w)
         self._acc = 0.0
         self.world = w
         self.pending = None
@@ -424,6 +573,87 @@ class Game:
         self._dirty = False
         self._save()
         return self.state()
+
+    # ------------------------------------------------------------------ 入世祈愿
+    def oath_prayer(self, body):
+        w = self._require()
+        if w.get('era') != 'oath':
+            raise Reject('只有入世新世界可以这样回应祈愿。')
+        if self.journey:
+            raise Reject('正在跨年。')
+        if w.get('danger'):
+            raise Reject('请先决定是否救人。')
+        if w.get('visit'):
+            raise Reject('下凡期间请先返回俯瞰，再回应祈愿。')
+        op = body.get('op')
+        if op == 'options':
+            pr = next((x for x in w.get('prayers', []) if str(x['id']) == str(body.get('id'))), None)
+            if not pr:
+                raise Reject('没有找到这份祈愿。')
+            if pr.get('answered') or pr.get('expired') or pr.get('twisted'):
+                raise Reject('这份祈愿已经结束。')
+            entry = next((e for e in oath.prayer_entries(w) if e['id'] == pr['id']), None)
+            return {'ok': True, 'options': oath.prayer_options(w, pr), 'prayer': entry,
+                    'faith': round(w.get('faith_pool', 0.0), 1)}
+        if op == 'respond':
+            pr = next((x for x in w.get('prayers', []) if str(x['id']) == str(body.get('id'))), None)
+            if not pr:
+                raise Reject('没有找到这份祈愿。')
+            params = body.get('params') if isinstance(body.get('params'), dict) else None
+            receipt = oath.resolve_prayer(w, pr, str(body.get('key') or ''), params)
+            self.rev += 1
+            self._save()
+            state = self.state()
+            state['receipt'] = receipt
+            return state
+        raise Reject('未知操作。')
+
+    # ------------------------------------------------------------------ 下凡与神权动作
+    def oath_avatar(self, action, body):
+        w = self._require()
+        if w.get('era') != 'oath':
+            raise Reject('此操作只用于入世。')
+        body = body if isinstance(body, dict) else {}
+        if action == 'enter':
+            if w.get('danger'):
+                raise Reject('请先决定是否救人。')
+            oath.avatar_enter(w, body)
+            self._acc = 0.0
+            self.rev += 1
+            self._save()
+            return self.state()
+        if action == 'leave':
+            oath.avatar_leave(w, body)
+            self._acc = 0.0
+            self.rev += 1
+            self._save()
+            return self.state()
+        if action == 'walk':
+            if w.get('danger'):
+                raise Reject('请先决定是否救人。')
+            oath.avatar_walk(w, body.get('x'), body.get('y'))
+            self.rev += 1
+            self._dirty = True
+            return self.state()
+        if action == 'talk':
+            data = oath.avatar_talk(w, body)
+            self.rev += 1
+            self._save()
+            return data
+        raise Reject('未知操作。')
+
+    def oath_command(self, body):
+        w = self._require()
+        if w.get('era') != 'oath':
+            raise Reject('此操作只用于入世。')
+        op = body.get('op')
+        if op == 'reforge':
+            name = str(body.get('name') or '')
+            oath.start_reforge(w, name)
+            self.rev += 1
+            self._save()
+            return self.state()
+        raise Reject('未知操作。')
 
     def reset(self):
         self.world = None
@@ -443,6 +673,8 @@ class Game:
         value = body.get('value')
         if type(value) is not int or value not in SPEED_RATE:
             raise Reject('无效的时间流速。')
+        if w.get('era') == 'oath' and not w.get('visit') and (w.get('oath') or {}).get('pending_descent'):
+            raise Reject('神临之约：请先下凡，再继续时间。')
         self._finish_journey()
         if value and self.pending:self.pending=None
         w['speed'] = value
@@ -461,6 +693,15 @@ class Game:
         if not p:
             raise Reject('没有找到这个人。')
         if not p['alive']:raise Reject('亡者无法接受注视。')
+        if w.get('era') == 'oath':
+            # 入世中的“关注”是眷顾：庇护与优先信息，不展示心语。
+            p['watched'] = not p['watched']
+            p['mindRev'] = p.get('mindRev', 0) + 1
+            if p['watched']:
+                p['awareWatch'] = False
+            self.rev += 1
+            self._dirty = True
+            return self.state()
         if not p['watched']:
             likes=w.setdefault('likes',{})
             for e in w.get('letters',[]):

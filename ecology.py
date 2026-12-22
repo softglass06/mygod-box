@@ -314,6 +314,19 @@ def daily(w,d,busy,people):
                 dest=W.adjacent_walkable(w,round(p['x']),round(p['y'])) or [p['x'],p['y']]
                 p.update(x=dest[0],y=dest[1],speech=dict(kind='疯乱',text='别跟着我！',until=d+2))
             continue
+        water=rank(z,p,'水')
+        p['water_ward']=water>=2
+        if water>=2 and d%10==0:
+            for q in people:
+                if q.get('family')==p.get('family') and W.is_sick(w,q) and q.get('sick_until',0)>d+2:
+                    q['sick_until']=max(d+1,q['sick_until']-2)
+        if water>=3 and d%60==0:
+            weather=w['weather']
+            if d>=weather.get('rain_until',0) and (d<weather.get('drought_until',0) or w.get('stockpile',0)<len(people)*5):
+                weather['rain_until']=d+15
+                weather['last_rain']=d
+                weather['drought_until']=0
+                note(w,p['name']+'引水成雨，解了一时旱情。',p)
         earth=rank(z,p,'土')
         if earth>=2 and d%30==0:
             rock=min((a for a in z['rocks'] if a[2] and W.tile_at(w,*a[:2])==0),key=lambda a:abs(a[0]-p['x'])+abs(a[1]-p['y']),default=None)

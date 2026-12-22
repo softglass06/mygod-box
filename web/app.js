@@ -68,6 +68,12 @@ let pausingWorld = false;
 let pendingTwist = null, pendingAbility = null;
 let pendingShape = null, pendingDisaster = null;
 let currentPreview = null, currentToken = null, pendingFlow = null, modalKind = null;
+let currentPrayer = null;
+let currentOathId = null;
+let meetTurns = [], meetLast = null, talkPending = false;
+let descendForced = false;
+const OATH_NAMES = ['江照', '叶蘅', '闻舟', '苏砚'];
+const isOath = () => !!(S && S.era === 'oath');
 let entryOpen = false, entryStep = 1, entryMode = null;
 let seenNotice = 0, noticeInit = false;
 let ctxInfo = null;
@@ -152,13 +158,17 @@ function applyState(s, opts = {}) {
   const returningHome=!!S?.visit&&!s.visit;
   const cameBack=S?.journey&&!s.journey;
   S = s;
-  if(cameBack&&s.returnNews&&!s.danger?.length)toast('已返回 · 经过 '+s.returnNews.days+' 日，人口从 '+s.returnNews.start+' 变为 '+s.returnNews.end);
+  if(cameBack&&s.returnNews){
+    if(s.returnNews.era==='oath')setTimeout(()=>showReturnNews(s.returnNews),0);
+    else if(!s.danger?.length)toast('已返回 · 经过 '+s.returnNews.days+' 日，人口从 '+s.returnNews.start+' 变为 '+s.returnNews.end);
+  }
   if(s.map){
     MW=s.map.w;MH=s.map.h;
     [CAMP[0],CAMP[1]]=s.map.camp||[21,12];
     if(!wasStarted||entryOpen||(!s.visit&&cam.z===1&&cam.x===0&&cam.y===0&&returningHome))homeView()
   }
   document.body.classList.toggle('visiting',!!s.visit);
+  document.body.classList.toggle('oath', !!(s.started && s.era === 'oath'));
   if (!s.started) {
     if (!entryOpen) {
       entryOpen = true;
@@ -193,6 +203,9 @@ function applyState(s, opts = {}) {
   updateHint();
   checkLetters();
   if (!s.visit) handleNotices(!!opts.fresh);
+  if (s.started && s.era==='oath' && !s.visit && s.oath?.pendingDescent && !modalKind && !entryOpen) {
+    openForcedDescent(s.oath.pendingDescent);
+  }
 }
 setInterval(poll, 220);
 /* ------------------------------------------------------------------ 入口界面 */
@@ -274,19 +287,61 @@ function renderEntry() {
         <div class="mode-cards">
           <button class="mode-card" data-act="chooseMode" data-v="free">
             <span class="mode-title">是 · 超脱</span>
-            <span class="mode-desc">你不需要谁的香火。神力无穷无尽，每一次施为只需承担它带来的后果。</span>
-            <span class="mode-tag">无代价</span>
+            <span class="mode-desc">创造模式：自由权柄、无消耗。想怎么拨弄人间都可以——只能开启新世界，不能载入或复刻入世存档。</span>
+            <span class="mode-tag">创造模式 · 自由权柄</span>
           </button>
           <button class="mode-card" data-act="chooseMode" data-v="faith">
             <span class="mode-title">否 · 入世</span>
-            <span class="mode-desc">你的力量来自世人的信仰。他们念你、祭你、向你祈愿，你才有力量降下神迹。</span>
-            <span class="mode-tag">施法消耗信仰值</span>
+            <span class="mode-desc">你是人间的神。世人向你祈祷，你回应什么，人间就长出什么。信仰有限，化身会受伤，权柄也会失去。</span>
+            <span class="mode-tag">主玩法 · 祈愿回应</span>
           </button>
         </div>
-        <div class="entry-foot">一个小世界会在你眼前自己生长。你可以只是看着，也可以随时伸手拨弄它。</div>
+        <div class="entry-foot">入世：祈愿驱动、信仰有限。<br>超脱：独立的创造模式，保留旧日自由权柄。</div>
         <div class="entry-ai"><button class="link-btn" data-act="settings">AI 设置（可选）</button></div>
       </div>`;
     paintMoon($('#orb'));
+  } else if (entryMode === 'faith') {
+    el.innerHTML = `${stars}
+      <div class="entry-inner">
+        <div class="entry-brand small">入世</div>
+        <button class="preset-card" data-act="quickStart">
+          <span class="preset-title">推荐初玩</span>
+          <span class="preset-desc">小世界 80 × 48 · 中州 · 人间 · 4 位本族初民 · 0 个其他氏族 · 文明迅速 · 既定情缘</span>
+          <span class="preset-note">从江照、叶蘅、闻舟、苏砚四人的旧事开始。第 9 日，会有人为心上人跪下。</span>
+          <span class="preset-go">一键开始 ›</span>
+        </button>
+        <details class="custom oath-more"><summary>更多设置</summary>
+          <div class="origins setup">
+            <label>出生地 <select id="region"><option selected>中州</option><option>东海</option><option>西漠</option><option>北原</option><option>南疆</option><option>随机</option></select></label>
+            <label>世界大小 <select id="worldSize">${[80,160,320,640].map(n=>'<option value="'+n+'">'+n+' × '+n*.6+'</option>').join('')}</select></label>
+            <label>生存 <select id="hard"><option>乐土</option><option selected>人间</option><option>苦难</option><option>绝境</option></select></label>
+          </div>
+          <div class="setup">
+            <label class="land">初民命运 <select id="destiny"><option value="fixed" selected>既定命运</option><option value="random">随机人生</option><option value="custom">亲手编织</option></select></label>
+          </div>
+          <div class="setup lineage">
+            <label>本族初民 <input id="count" type="number" value="4" min="0" max="24"></label>
+            <label>其他氏族 <select id="groups"><option value="0" selected>无</option><option value="1">1 族</option><option value="2">2 族</option><option value="3">3 族</option><option value="4">4 族</option></select></label>
+            <label>血缘 <select id="kin"><option value="strict">近亲禁婚</option><option value="risk">遗传风险</option><option value="free">不限</option></select></label>
+            <label>文明 <select id="pace"><option selected>迅速</option><option>标准</option><option>漫长</option><option>永世</option></select></label>
+            <small>每族四人，共居河湾。下方仅编写本族前四人。零人口需同时关闭其他氏族。</small></div>
+          <div class="land" id="profiles" hidden></div>
+          <div class="names-grid">
+            ${DEFAULT_NAMES.map((n, i) => `
+              <div class="name-card">
+                <div class="name-idx">${['其一', '其二', '其三', '其四'][i]}</div>
+                <input class="name-input" data-i="${i}" value="${escAttr(OATH_NAMES[i])}" maxlength="12" placeholder="由他们自己取名">
+                <div class="name-hint">${esc(NAME_HINTS[i])}</div>
+              </div>`).join('')}
+          </div>
+          <div class="entry-actions">
+            <button class="ghost-btn" data-act="entryBack">上一步</button>
+            <button class="primary-btn" data-act="entryStart">落名，世界开始</button>
+          </div>
+        </details>
+        <div class="entry-foot">入世：初始信仰 30；回应祈愿会消耗信仰，信众与祭坛每日积攒香火。<br>你只能通过回应祈愿影响世界——没有右键神力，也没有自由输入的神谕。</div>
+        <div class="entry-ai"><button class="link-btn" data-act="settings">AI 设置（可选）</button></div>
+      </div>`;
   } else {
     el.innerHTML = `${stars}
       <div class="entry-inner">
@@ -316,7 +371,7 @@ function renderEntry() {
           <button class="ghost-btn" data-act="entryBack">上一步</button>
           <button class="primary-btn" data-act="entryStart">落名，世界开始</button>
         </div>
-        <div class="entry-foot">${entryMode === 'free' ? '超脱：神力无穷。' : '入世：初始信仰值 25；每次神迹消耗不同数量的信仰值，信徒与祭坛会慢慢积攒。'}名字可以清空，让他们自己取名。进入世界后，点击小人就能知道他们是谁。</div>
+        <div class="entry-foot">超脱 · 创造模式：神力无穷，保留自由权柄。只能开启新世界，不能载入或复刻入世存档。名字可以清空，让他们自己取名。进入世界后，点击小人就能知道他们是谁。</div>
       </div>`;
   }
 }
@@ -326,26 +381,42 @@ document.addEventListener('input',event=>{
     document.querySelectorAll('.name-card').forEach((el,i)=>el.hidden=i>=n);
   }
 });
+function afterStart(res) {
+  pos = {};
+  selectedId = null;
+  twistPick = null;
+  currentPreview = null;
+  currentToken = null;
+  pendingFlow = null;
+  currentPrayer = null;
+  cardCache = { id: null, html: '' };
+  hudCache = '';
+  clearNotices();
+  noticeInit = true;
+  seenNotice = 0;
+  entryOpen = false;
+  closeModal();
+  applyState(res, { fresh: true });
+}
 async function startWorld() {
   const inputs = [...document.querySelectorAll('.name-input')];
   const names = inputs.map(i => i.value.trim());
   try {
-    const origin=$('input[name=origin]:checked').value;
-    const res = await post('start', { mode: entryMode, names:origin==='foreign'?DEFAULT_NAMES:names, origin, count:+$('#count').value,groups:+$('#groups').value,kin:$('#kin').value,hard:$('#hard').selectedIndex,pace:$('#pace').selectedIndex,size:+$('#worldSize').value, fate:origin==='foreign'?'fixed':$('#destiny').value,profiles:readProfiles(),region:$('#region').value });
-    pos = {};
-    selectedId = null;
-    twistPick = null;
-    currentPreview = null;
-    currentToken = null;
-    pendingFlow = null;
-    cardCache = { id: null, html: '' };
-    hudCache = '';
-    clearNotices();
-    noticeInit = true;
-    seenNotice = 0;
-    entryOpen = false;
-    closeModal();
-    applyState(res, { fresh: true });
+    const origin = entryMode === 'faith' ? 'create' : $('input[name=origin]:checked').value;
+    const body = { mode: entryMode, names:origin==='foreign'?DEFAULT_NAMES:names, origin, count:+$('#count').value,groups:+$('#groups').value,kin:$('#kin').value,hard:$('#hard').selectedIndex,pace:$('#pace').selectedIndex,size:+$('#worldSize').value, fate:origin==='foreign'?'fixed':$('#destiny').value,profiles:readProfiles(),region:$('#region').value };
+    if (entryMode === 'faith') body.era = 'oath';
+    const res = await post('start', body);
+    afterStart(res);
+  } catch (e) { /* toast 已提示 */ }
+}
+async function quickStart() {
+  try {
+    const res = await post('start', {
+      mode: 'faith', era: 'oath', origin: 'create',
+      names: OATH_NAMES.slice(), count: 4, groups: 0, kin: 'strict',
+      hard: 1, pace: 0, size: 80, fate: 'fixed', profiles: [], region: '中州',
+    });
+    afterStart(res);
   } catch (e) { /* toast 已提示 */ }
 }
 /* ------------------------------------------------------------------ HUD */
@@ -377,14 +448,53 @@ function renderHud() {
   if (!S || !S.started) return;
   const sp = [['⏸', 0], ['1×', 1], ['3×', 3], ['10×', 10]].map(([l, v]) =>
     `<button class="spd ${S.speed === v ? 'on' : ''}" data-act="speed" data-v="${v}" title="时间流速">${l}</button>`).join('');
+  if (S.visit) {
+    if (S.era === 'oath') {
+      const me = selfPerson();
+      const key = 'visitoath' + S.visit.id + '-' + S.day + '-' + S.speed + '-' + Number(S.faith || 0) + '-' + (S.visit.jailed ? 1 : 0);
+      if (hudCache === key) return;
+      patchHud('<div class="hud-left">入世 · 凡间 · <b>' + esc(me.name) + '</b>　神历 ' + S.year + ' 年 ' + S.dayOfYear + ' 日' + (S.visit.forced ? ' · 神临之约' : '') + '</div><div class="speeds">' + sp + '</div><div class="hud-right"><span class="faith-chip"><span>信仰</span><b>' + Number(S.faith || 0).toFixed(1) + '</b><span class="faith-rate">+' + Number(S.faithRate || 0).toFixed(2) + '/日</span></span>' + (S.visit.jailed ? '<span class="tag sick">被囚</span>' : '') + '<button class="hud-btn" data-act="oathLedger">神迹簿</button><button class="hud-btn" data-act="near">身边的生灵</button><button class="hud-btn" data-act="depart">离开凡间</button></div>');
+      hudCache = key; return;
+    }
+    if (hudCache === 'visit' + S.visit.id + '-' + S.day + '-' + S.speed) return;
+    const me = selfPerson();
+    patchHud('<div class="hud-left">凡间 2.0 先行 · ' + esc(me.name) + '　神历 ' + S.year + ' 年 ' + S.dayOfYear + ' 日</div><div class="speeds">' + sp + '</div><div class="hud-right">' + (S.visit.aware ? '<button class="hud-btn" data-act="inner">心中交谈</button>' : '') + '<button class="hud-btn" data-act="archive">读史</button><button class="hud-btn" data-act="near">身边的生灵</button><button class="hud-btn" data-act="depart">离开凡间</button></div>');
+    hudCache = 'visit' + S.visit.id + '-' + S.day + '-' + S.speed; return;
+  }
+  if (S.era === 'oath') {
+    const faith = `<button class="faith-chip oath-faith" data-act="faithDetail" title="查看香火明细"><span>信仰</span><b>${Number(S.faith).toFixed(1)}</b><span class="faith-rate">+${Number(S.faithRate).toFixed(2)}/日</span></button>`;
+    const pop = S.oath?.population ?? S.people.filter(p => p.alive).length;
+    const html = `
+      <div class="hud-left">
+        <div class="brand">神说 <small class="edition">入世</small></div>
+        <div class="date">神历 <b>${S.year}</b> 年 · ${S.legacy?.season||''} 第 ${S.dayOfYear} 日</div>
+      </div>
+      <div class="hud-mid">
+        <div class="speeds">${sp}<button class="spd skip-years" data-act="skip" title="暂离人间，跳过若干年">${S.journey ? '返回' : '跨年'}</button></div>
+        <span class="food-chip pop-chip">人口 <b>${pop}</b></span>
+      </div>
+      <div class="hud-right">
+        ${faith}
+        <button class="hud-btn ${S.prayers.length ? 'alert' : ''}" data-act="prayers">祈愿${S.prayers.length ? `<i>${S.prayers.length}</i>` : ''}</button>
+        <button class="hud-btn" data-act="oathLedger">神迹簿</button>
+        <button class="hud-btn" data-act="roster">众生</button>
+        <button class="hud-btn" data-act="chronicle">大事</button>
+        <button class="hud-btn" data-act="descend">下凡</button>
+        <button class="hud-btn" data-act="settings">设置</button>
+      </div>`;
+    if (html !== hudCache) {
+      hudCache = html;
+      patchHud(html);
+    }
+    return;
+  }
   const faith = S.mode === 'free'
     ? `<div class="faith-chip"><span class="faith-inf">神力 · 无穷</span><span class="faith-rate">超脱</span></div>`
     : `<div class="faith-chip"><span>信仰</span><b>${Number(S.faith).toFixed(1)}</b><span class="faith-rate">+${Number(S.faithRate).toFixed(1)}/日</span></div>`;
-  const ai = S.ai || {};
   const html = `
     <div class="hud-left">
       <div class="brand">神说 <small class="edition">2.0 先行</small></div>
-      <div class="date">神历 <b>${S.year}</b> 年 · ${S.legacy?.season||''} 第 ${S.dayOfYear} 日</div>
+      <div class="date">神历 <b>${S.year}</b> 年 · ${S.legacy?.season||''} 第 ${S.dayOfYear} 日${S.oldFaith ? ' <span class="tag gold">旧纪世存档</span>' : ''}</div>
     </div>
     <div class="hud-mid">
       <div class="speeds">${sp}<button class="spd skip-years" data-act="skip" title="暂离人间，跳过若干年">${S.journey?"返回":"跨年"}</button></div>
@@ -397,12 +507,6 @@ function renderHud() {
       <button class="hud-btn" data-act="archive">史书</button>
       <button class="hud-btn" data-act="moreWorld">万象</button>
     </div>`;
-  if(S.visit){
-    if(hudCache==='visit'+S.visit.id+'-'+S.day+'-'+S.speed)return;
-    const me=selfPerson();
-    patchHud('<div class="hud-left">凡间 2.0 先行 · '+esc(me.name)+'　神历 '+S.year+' 年 '+S.dayOfYear+' 日</div><div class="speeds">'+sp+'</div><div class="hud-right">'+(S.visit.aware?'<button class="hud-btn" data-act="inner">心中交谈</button>':'')+'<button class="hud-btn" data-act="archive">读史</button><button class="hud-btn" data-act="near">身边的生灵</button><button class="hud-btn" data-act="depart">离开凡间</button></div>');
-    hudCache='visit'+S.visit.id+'-'+S.day+'-'+S.speed;return;
-  }
   if (html !== hudCache) {
     hudCache = html;
     patchHud(html);
@@ -412,6 +516,17 @@ function updateHint() {
   const el = $('#mapHint');
   if (!el || !S || !S.started) return;
   if(S.journey){el.textContent='跨年中 · 已过 '+(S.day-S.journey.begin)+' / '+(S.journey.end-S.journey.begin)+' 日 · 点击返回可提前结束';return}
+  if(S.era==='oath'&&S.visit){
+    if(S.visit.jailed){el.textContent='被囚 · 与看守周旋、顺从要求或设法破禁';el.style.color='#f0b7c4';return}
+    el.textContent=(S.visit.forced&&!S.visit.met_anyone?'神临之约 · 至少与一人交谈后才能离开凡间 · ':'')+'化身 · 可穿山渡水 · WASD 或点击行走 · 靠近后按 E 交谈 · '+(S.speed?('每 '+(120/S.speed)+' 秒过一天'):'时间已暂停，点倍率继续');
+    el.style.color='';
+    return;
+  }
+  if(S.era==='oath'){
+    el.textContent=(S.speed?'滚轮缩放 · 拖动巡游 · 点击小人查看 · 右键人物可眷顾':'已暂停 · 点倍率继续 · 点击小人查看');
+    el.style.color='';
+    return;
+  }
   if(S.visit?.bound){el.textContent='受困 · 找设伏者交涉，或让时间流逝两日后移动脱身';return}
   if(S.visit){el.textContent=(S.visit.wounds?'受伤 · ':'')+(S.visit.kind==='host'?'附身':'化身 · 可穿山渡水')+' · WASD 或点击行走 · E 交谈 · '+(S.speed?('每 '+(120/S.speed)+' 秒过一天'):'时间已暂停，点倍率继续')+'';return;}
   if (twistPick) {
@@ -449,6 +564,10 @@ function handleNotices(fresh) {
     if (n.id > seenNotice) {
       seenNotice = n.id;
       if(n.kind==='prayer' && (S.silent || !citizen(n.pid)?.watched || !S.prayers.some(p=>p.pid===n.pid && p.day===n.day)))continue;
+      if(S.era==='oath' && n.kind==='prayer'){
+        const pr=S.prayers.find(p=>p.pid===n.pid);
+        if(!pr || !(pr.watched || pr.urgent))continue;
+      }
       pushNotice(n);
     }
   }
@@ -468,7 +587,12 @@ function pushNotice(n) {
   }
   if(n.kind==='prayer'){
     const pr=S.prayers.find(p=>p.pid===n.pid);
-    if(pr){el.innerHTML+='<span class="wishGoal">'+esc(pr.summary)+'</span>'+dismissBtn(pr.id);el.dataset.wish=pr.id;}
+    if(S.era==='oath'){
+      if(!pr)return;
+      el.dataset.act='openPrayer';el.dataset.id=pr.id;delete el.dataset.pid;
+      el.innerHTML='<span class="n-day">第'+n.day+'日</span><span>'+esc(pr.name)+'跪在地上，向你祈祷。</span><span class="wishGoal">'+esc(pr.summary)+'</span>';
+      el.dataset.wish=pr.id;
+    }else if(pr){el.innerHTML+='<span class="wishGoal">'+esc(pr.summary)+'</span>'+dismissBtn(pr.id);el.dataset.wish=pr.id;}
   }
   stack.appendChild(el);
   while (stack.children.length > 3) stack.removeChild(stack.firstChild);
@@ -543,7 +667,55 @@ function updateCard() {
   el.scrollTop = st;
   cardCache = { id: p.id, html };
 }
+function oathCardHtml(p) {
+  const alive = p.alive;
+  const job = p.job || '无业';
+  let h = `<div class="card-top">
+      <div><div class="card-sub">${alive ? '在世' : '已故'} · ${p.age} 岁 · ${esc(p.traits.label)}</div><h2>${esc(p.name)}</h2></div>
+      <button class="x" data-act="closeCard" aria-label="关闭">✕</button>
+    </div>`;
+  h += `<p class="bio">${esc(p.traits.desc)}。${alive ? `此刻${esc(p.activity)}。` : `第 ${p.diedDay} 日${esc(p.cause)}。`}</p>`;
+  const tags = [`<span class="tag gold">${esc(p.sex === 'f' ? '女' : '男')} · ${esc(job)}</span>`];
+  if (p.isChild) tags.push('<span class="tag">孩童</span>');
+  if (p.sick) tags.push(`<span class="tag sick">染病 · 余 ${p.sickDays} 日</span>`);
+  if (p.watched) tags.push('<span class="tag gold">眷顾中</span>');
+  if (p.authority) tags.push(`<span class="tag pink">持有权柄 · ${esc(p.authority)}</span>`);
+  if (p.prayer) tags.push('<span class="tag gold">正在祈愿</span>');
+  h += `<div class="tags">${tags.join('')}</div>`;
+  const rel = p.publicRelations || {};
+  const relRow = (label, listHtml) => `<div class="mem"><span>${label}</span>${listHtml}</div>`;
+  const refLink = x => x.alive ? `<button class="link-btn" data-act="openPersonFromModal" data-id="${x.id}">${esc(x.name)}</button>` : `${esc(x.name)}（已故）`;
+  let relHtml = '';
+  if (rel.partner) relHtml += relRow('伴侣', rel.partner.alive ? refLink(rel.partner) : `已故的${esc(rel.partner.name)}`);
+  if (rel.parents?.length) relHtml += relRow('父母', rel.parents.map(refLink).join('、'));
+  if (rel.children?.length) relHtml += relRow('子女', rel.children.map(refLink).join('、'));
+  if (rel.siblings?.length) relHtml += relRow('手足', rel.siblings.map(refLink).join('、'));
+  if (relHtml) h += `<h4>公开关系</h4>${relHtml}`;
+  if (p.prayer) {
+    h += `<div class="prayer-box">
+      <div class="pb-title"><span>TA 正在向你祈愿</span><span class="pb-kind">${esc(p.prayer.kindLabel || '心愿')}</span></div>
+      <p>「${esc(p.prayer.text)}」<span class="wishGoal">${esc(p.prayer.summary)}</span></p>
+      <button class="mini-btn gold" data-act="openPrayer" data-id="${p.prayer.id}">打开祈愿 · 回应</button>
+    </div>`;
+  }
+  const obs = [...(p.observations || [])].reverse();
+  h += `<h4>近来可见</h4>` + (obs.length
+    ? obs.slice(0, 8).map(o => `<div class="mem"><span>第${o.day}日</span>${esc(o.text)}</div>`).join('')
+    : '<div class="mem">还没有什么值得留意的。</div>');
+  const evs = [...(p.publicEvents || [])].reverse();
+  if (evs.length) h += `<h4>参与的大事</h4>` + evs.slice(0, 6).map(e => `<div class="mem"><span>第${e.day}日</span>${esc(e.text)}</div>`).join('');
+  if (alive && p.watched) {
+    const cost = Number(p.protectionCost || 0);
+    const afford = cost <= Number(S.faith || 0);
+    h += `<div class="watch-hint"><span>你眷顾着${esc(p.name)}。已受庇护 ${p.savedCount || 0} 次；下次命悬一线时，庇护需要 ${cost} 点信仰${afford ? '' : '（以眼下香火还付不起）'}。</span></div>`;
+  }
+  if (alive) {
+    h += `<div class="card-actions"><button class="act-btn ${p.watched ? '' : 'gold'}" data-act="watch" data-id="${p.id}">${p.watched ? '取消眷顾' : '眷顾 TA'}</button></div>`;
+  }
+  return h;
+}
 function cardHtml(p) {
+  if (S && S.era === 'oath') return oathCardHtml(p);
   const alive = p.alive;
   const job = p.job || '无业';
   const tags = elements(p.id).map(t=>'<span class="tag gold">'+t+'</span>');
@@ -683,6 +855,7 @@ function closeModal() {
 }
 function closeModalSafe() {
   if(modalKind==='danger')return;
+  if(modalKind==='forced')return;
   if (modalKind === 'question' || modalKind === 'preview') { flowCancel(); return; }
   if (['layer', 'ability', 'dream', 'shape', 'disaster'].includes(modalKind)) { closeSubModal(); return; }
   closeModal();
@@ -889,6 +1062,7 @@ async function requestMonologue(id) {
 function showReplyListCheck() { /* placeholder */ }
 function showRoster() {
   if (!S || !S.started) return;
+  if (S.era === 'oath') return showOathRoster();
   const sorted = [...S.people].sort((a, b) => (b.alive - a.alive) || (b.age - a.age));
   const rows = sorted.map(p => {
     const tags = [];
@@ -916,6 +1090,7 @@ function showRoster() {
 function escape(s) { return esc(s); }
 function showPrayers() {
   if (!S || !S.started) return;
+  if (S.era === 'oath') return showOathPrayers();
   pauseWorld('已暂停时间，可以慢慢看这些祈愿。');
     const rows=S.letters.slice().reverse().sort((a,b)=>(b.priority??150)-(a.priority??150)).map(e=>{
       const p=citizen(e.pid),ask=e.kind==='问';
@@ -947,6 +1122,220 @@ function showPrayers() {
     <p class="q-reason">时间已暂停。被注视者的祈愿排在最前；其余按痛苦程度与许愿频率排列。祈愿会停留约 ${list.length ? Math.max(...list.map(x => x.expiresIn)) + 1 : 14} 日；赐福、丰收或甘霖，都会让相应的祈愿得到回应。</p>
     ${body}${rows.join("")}
   `, { wide: true, kind: 'prayers' });
+}
+function showOathPrayers() {
+  pauseWorld('已暂停时间，可以慢慢看这些祈愿。');
+  const list = S.prayers || [];
+  const body = list.length ? list.map((pr, idx) => `
+    <button class="prayer-list-item ${pr.watched ? 'watched' : ''}" data-act="openPrayer" data-id="${pr.id}">
+      <span class="pli-head">
+        <span>${idx + 1}. ${pr.watched ? '★ ' : ''}${esc(pr.name)}的祈愿 <em class="pli-kind">${esc(pr.kindLabel || '心愿')}</em>${pr.urgent ? '<em class="pli-kind urgent">急</em>' : ''}</span>
+        <small>第 ${pr.day} 日 · 还会停留 ${pr.expiresIn} 日</small>
+      </span>
+      <span class="pli-text">「${esc(pr.text)}」<strong class="wishGoal">${esc(pr.summary)}</strong></span>
+    </button>`).join('')
+    : '<p class="empty-note">此刻没有人在祈愿。疾病、饥饿、心碎、暗恋与牵挂家人的人，都可能跪下来。</p>';
+  openModal(`
+    <div class="modal-head">
+      <div><div class="modal-kicker">众生愿</div><h3>此刻的祈愿</h3></div>
+      <button class="x" data-act="closeModal" aria-label="关闭">✕</button>
+    </div>
+    <p class="q-reason">回应祈愿需要花费信仰；信仰来自信众每日的香火（+${Number(S.faithRate || 0).toFixed(2)}/日），眼下有 ${Number(S.faith || 0).toFixed(1)}。被眷顾者与急迫的祈愿排在最前。过时未回应，也会被记作你的沉默。</p>
+    ${body}
+  `, { wide: true, kind: 'prayers' });
+}
+async function openPrayerCard(id) {
+  pauseWorld();
+  try {
+    const r = await post('prayer', { op: 'options', id });
+    currentPrayer = { id, options: r.options || [], prayer: r.prayer, faith: r.faith, key: null, params: null };
+    renderPrayerCard(r.prayer, r.options || [], r.faith);
+  } catch (e) { currentPrayer = null; }
+}
+function renderPrayerCard(pr, options, faith) {
+  if (!pr) return;
+  const related = (pr.relatedNames || []).length ? ` · 相关：${esc(pr.relatedNames.join('、'))}` : '';
+  const opts = options.map(o => `
+      <button class="q-opt oath-opt ${o.available ? '' : 'unavailable'}" data-act="prayOption" data-key="${escAttr(o.key)}" ${o.available ? '' : 'disabled'}>
+        <span class="q-opt-label">${esc(o.label)}<small class="opt-cost">${o.cost ? o.cost + ' 信仰' : '不耗信仰'}</small>${o.authority ? `<small class="opt-auth">${esc(o.authority)}</small>` : ''}</span>
+        <span class="q-opt-hint">${esc(o.hint)}${o.available ? '' : `<b class="opt-reason">${esc(o.reason)}</b>`}</span>
+      </button>`).join('');
+  openModal(`
+    <div class="modal-head">
+      <div><div class="modal-kicker">第 ${pr.day} 日 · ${esc(pr.kindLabel || '心愿')} · 还会停留 ${pr.expiresIn} 日</div><h3>${esc(pr.name)}的祈愿</h3></div>
+      <button class="x" data-act="closeModal" aria-label="关闭">✕</button>
+    </div>
+    <p class="prayer-quote">「${esc(pr.text)}」</p>
+    <p class="q-reason">${esc(pr.summary)}${related}${pr.textSrc === 'ai' ? ' · 由 AI 润色文辞' : ''}</p>
+    <p class="q-reason">当前信仰：<b>${Number(faith).toFixed(1)}</b> · 每日香火 +${Number(S.faithRate || 0).toFixed(2)}</p>
+    <div class="q-options">${opts}</div>
+    <p class="hint-small">选项不可用时会写明原因。回应之后不可更改。</p>`, { kind: 'prayer', wide: true });
+}
+function prayOption(el) {
+  if (!currentPrayer) return;
+  const key = el.dataset.key;
+  const opt = (currentPrayer.options || []).find(o => o.key === key);
+  if (!opt || !opt.available) return;
+  currentPrayer.key = key;
+  currentPrayer.params = opt.params || null;
+  if (opt.cost > 0) {
+    const p = currentPrayer.prayer || {};
+    openModal(`
+      <div class="modal-head">
+        <div><div class="modal-kicker">${esc(p.name || '')}的祈愿 · 确认回应</div><h3>${esc(opt.label)}</h3></div>
+        <button class="x" data-act="openPrayer" data-id="${currentPrayer.id}" aria-label="返回">✕</button>
+      </div>
+      <p class="q-reason">${esc(opt.confirm || opt.hint)}</p>
+      <p class="pv-cost">需要花费 <b>${opt.cost}</b> 点信仰（现有 ${Number(S.faith).toFixed(1)}，回应后约剩 ${Number(S.faith - opt.cost).toFixed(1)}）。</p>
+      <div class="modal-foot">
+        <button class="ghost-btn" data-act="openPrayer" data-id="${currentPrayer.id}">再想想</button>
+        <button class="primary-btn" data-act="prayConfirm">确认回应</button>
+      </div>`, { kind: 'prayer' });
+  } else {
+    prayConfirm();
+  }
+}
+async function prayConfirm() {
+  if (!currentPrayer || !currentPrayer.key) return;
+  const { id, key, params } = currentPrayer;
+  try {
+    const body = { op: 'respond', id, key };
+    if (params) body.params = params;
+    const res = await post('prayer', body);
+    currentPrayer = null;
+    applyState(res);
+    showReceipt(res.receipt);
+  } catch (e) {
+    openPrayerCard(id);
+  }
+}
+function showReceipt(r) {
+  if (!r) return;
+  const lines = (r.lines || []).map(l => `<p>${esc(l)}</p>`).join('');
+  openModal(`
+    <div class="modal-head">
+      <div><div class="modal-kicker">神迹回执 · 第 ${r.day} 日</div><h3>${esc(r.title || '回应')}</h3></div>
+      <button class="x" data-act="closeModal" aria-label="关闭">✕</button>
+    </div>
+    <p class="reply-text">${esc(r.summary || '')}</p>
+    <div class="receipt-lines">${lines}</div>
+    <div class="modal-foot">
+      <button class="ghost-btn" data-act="closeModal">合上</button>
+      ${r.pid ? `<button class="mini-btn gold" data-act="receiptPerson" data-id="${escAttr(r.pid)}">看看${esc(r.name || 'TA')}现在怎样</button>` : ''}
+    </div>`, { kind: 'receipt' });
+}
+function showOathRoster() {
+  pauseWorld();
+  const sorted = [...S.people].sort((a, b) => (b.alive - a.alive) || (b.age - a.age));
+  const rows = sorted.map(p => {
+    const tags = [];
+    if (p.watched) tags.push('<span>眷顾</span>');
+    if (p.authority) tags.push(`<span>权柄·${esc(p.authority)}</span>`);
+    if (p.prayer) tags.push('<span>祈愿中</span>');
+    if (p.sick) tags.push('<span class="sick">染病</span>');
+    if (p.partnerName) tags.push(`<span class="rose">伴侣·${esc(p.partnerName)}</span>`);
+    if (!p.alive) tags.push('已故');
+    const sub = p.alive ? `${p.job || '无业'} · ${p.traits.label} · ${p.activity}` : `${p.job || ''} · 第 ${p.diedDay} 日${p.cause}`;
+    return `<button class="list-row" data-act="openPersonFromModal" data-id="${p.id}">
+      <span class="lr-main"><span class="lr-name">${esc(p.name)}${p.alive ? '' : ' †'} <small style="color:#8d97a6;font-weight:400;font-size:12px"> ${p.age} 岁 · ${p.sex === 'f' ? '女' : '男'}</small></span><span class="lr-sub">${esc(sub)}</span></span>
+      <span class="lr-tags">${tags.join(' ')}</span>
+    </button>`;
+  }).join('');
+  openModal(`
+    <div class="modal-head">
+      <div><div class="modal-kicker">众生</div><h3>这片土地上的 ${S.people.length} 个人</h3></div>
+      <button class="x" data-act="closeModal" aria-label="关闭">✕</button>
+    </div>
+    <p class="q-reason">点一个人，查看公开关系、近来可见的举动与TA的祈愿。内心的想法不会写在脸上。</p>
+    ${rows}
+  `, { wide: true, kind: 'roster' });
+}
+function showLedger() {
+  if (!S || S.era !== 'oath') return;
+  pauseWorld();
+  const info = S.oath || {};
+  const auths = info.authorities || {};
+  const reforge = info.reforge || {};
+  const stateWord = s => s === 'active' ? '可用' : s === 'sealed' ? '尚未解封' : '已失落';
+  const authHtml = Object.entries(auths).map(([name, a]) => {
+    const lv = a.levelName || ('一阶');
+    let tail = '';
+    if (a.state === 'sealed' && a.unlockPop) tail = ` · 需人口 ${a.unlockPop}`;
+    else if (a.state === 'lost' && a.holderName) tail = ` · 在${esc(a.holderName)}手中`;
+    else if (a.state === 'active' && a.nextLevelPop) tail = ` · ${lv}（人口 ${a.nextLevelPop} 再升）`;
+    else if (a.state === 'active') tail = ` · ${lv}`;
+    let extra = '';
+    if (a.state === 'lost') {
+      if (reforge[name]) extra = ` <span class="reforge-bar">重铸中 · 还需 ${reforge[name].remaining} 日</span>`;
+      else extra = ` <button class="mini-btn" data-act="reforge" data-name="${escAttr(name)}">香火重铸（${200} 信仰 / 120 日）</button>`;
+    }
+    return `<span class="auth-chip ${escAttr(a.state)}">${esc(name)} · ${stateWord(a.state)}${tail}</span>${extra}`;
+  }).join('');
+  const ledger = [...(info.ledger || [])].reverse();
+  const rows = ledger.map(e => {
+    const tags = [];
+    if (e.actor === 'nature') tags.push('天灾 · 非你所为');
+    else if (['prayer_unanswered', 'prayer_refused'].includes(e.kind)) tags.push('沉默');
+    else if (String(e.kind).startsWith('prayer_twisted')) tags.push('扭曲');
+    else if (e.kind === 'prayer_granted') tags.push('应允');
+    if (e.authority) tags.push(e.authority);
+    if (e.public) tags.push('公开'); else tags.push('私下');
+    return `<article class="missive oath-entry">
+      <small>第 ${e.day} 日 · ${esc(tags.join(' · '))}</small>
+      <p>${esc(e.summary)}</p>
+    </article>`;
+  }).join('');
+  openModal(`
+    <div class="modal-head">
+      <div><div class="modal-kicker">神迹簿 · 你做过与没做的事</div><h3>权柄与账本</h3></div>
+      <button class="x" data-act="closeModal" aria-label="关闭">✕</button>
+    </div>
+    <h4>权柄 · 人口 ${info.population ?? ''}</h4>
+    <div class="auth-grid">${authHtml}</div>
+    <p class="q-reason">人口增长会解封与升级权柄：6 人起基础权柄升二阶，8 人解封启迪，10 人升三阶，12 人解封灾劫。升级后的回应更强也更贵。失落的权柄只能等持有者死亡、归还，或以香火重铸慢慢长回来。</p>
+    <h4>神迹账本 · ${ledger.length}</h4>
+    ${rows || '<p class="empty-note">账本还是空的。回应一次祈愿，这里就会记下第一笔。</p>'}
+  `, { wide: true, kind: 'ledger' });
+}
+function showChronicle() {
+  if (!S || S.era !== 'oath') return;
+  pauseWorld();
+  const events = [...((S.oath || {}).worldEvents || [])].reverse();
+  const nameOf = id => { const p = citizen(id); return p ? p.name : '佚名'; };
+  const rows = events.map(e => {
+    const who = (e.pids || []).map(id => `<button class="link-btn" data-act="openPersonFromModal" data-id="${escAttr(id)}">${esc(nameOf(id))}</button>`).join('、');
+    return `<article class="missive"><small>第 ${e.day} 日</small><p>${esc(e.text)}</p>${who ? `<small>涉及：${who}</small>` : ''}</article>`;
+  }).join('');
+  openModal(`
+    <div class="modal-head">
+      <div><div class="modal-kicker">人间大事</div><h3>河湾的大事记</h3></div>
+      <button class="x" data-act="closeModal" aria-label="关闭">✕</button>
+    </div>
+    <p class="q-reason">这里只记公开发生过的事和牵涉其中的人；人心怎么想，要你自己去看。</p>
+    ${rows || '<p class="empty-note">还没有什么大事发生。</p>'}
+  `, { wide: true, kind: 'chronicle' });
+}
+function faithDetail() {
+  if (!S || S.era !== 'oath') return;
+  const info = S.oath || {};
+  const bd = info.breakdown || (S.oath && S.oath.breakdown) || {};
+  const rates = info.rates || {};
+  const pb = rates.person_year_base != null ? rates.person_year_base : 1;
+  const pv = rates.person_year_devotion != null ? rates.person_year_devotion : 1;
+  const pf = rates.child_factor != null ? rates.child_factor : 0.5;
+  const pa = rates.altar_year != null ? rates.altar_year : 0.5;
+  const ph = rates.hero_year != null ? rates.hero_year : 1;
+  const row = (label, val, note) => `<div class="civ-row"><span class="civ-key">${label}</span><span><b>+${Number(val || 0).toFixed(3)}/日</b>${note ? ' · ' + note : ''}</span></div>`;
+  openModal(`
+    <div class="modal-head">
+      <div><div class="modal-kicker">香火明细</div><h3>信仰从哪里来</h3></div>
+      <button class="x" data-act="closeModal" aria-label="关闭">✕</button>
+    </div>
+    <p class="q-reason">眼下有 <b>${Number(S.faith || 0).toFixed(1)}</b> 点信仰。信仰来自活着的人公开表现出的虔诚、祭坛与英雄/高虔诚者；内心的怨恨不会立刻减少香火，却可能在别处发作。</p>
+    ${row('信众香火', bd.believers, `每人每年 ${pb}~${pb + pv} 点（按公开虔诚，孩子×${pf}）`)}
+    ${row('祭坛与神殿', bd.altars, `每座每年 +${pa}`)}
+    ${row('英雄与高虔诚者', bd.heroes, `每人每年 +${ph}`)}
+    <p class="pv-cost">合计 <b>+${Number(bd.total || S.faithRate || 0).toFixed(2)}/日</b> · 上限 999</p>`, { kind: 'faith' });
 }
 function showCiv() {
   if (!S || !S.started) return;
@@ -1140,6 +1529,14 @@ const ACTIONS = {
   chooseMode(el) { entryMode = el.dataset.v; entryStep = 2; renderEntry(); },
   entryBack() { entryStep = 1; renderEntry(); },
   entryStart() { startWorld(); },
+  quickStart() { quickStart(); },
+  openPrayer(el) { openPrayerCard(el.dataset.id); },
+  prayOption(el) { prayOption(el); },
+  prayConfirm() { prayConfirm(); },
+  receiptPerson(el) { closeModal(); selectPerson(el.dataset.id); },
+  oathLedger() { showLedger(); },
+  chronicle() { showChronicle(); },
+  faithDetail() { faithDetail(); },
   speed(el) {
     post('speed', { value: Number(el.dataset.v) }).then(applyState).catch(() => {});
   },
@@ -1191,6 +1588,15 @@ const ACTIONS = {
     startIntent({ action: 'bless', person, ability: el.dataset.v });
   },
   watch(el) {
+    const id = el.dataset.id;
+    if (S.era === 'oath') {
+      post('watch', { id }).then(res => {
+        applyState(res);
+        const p = res.people.find(x => x.id === id);
+        if (p) toast(p.watched ? '你开始眷顾' + p.name + '了。' : '你不再眷顾' + p.name + '了。');
+      }).catch(() => {});
+      return;
+    }
     if(!S.people.find(p=>p.id===el.dataset.id).watched)return chooseWatch(el.dataset.id);
     post('watch', { id: el.dataset.id }).then(res => {
       applyState(res);
@@ -1198,7 +1604,10 @@ const ACTIONS = {
       if (p && p.watched) toast('你开始注视TA了。也许可以让TA说点什么。');
     }).catch(() => {});
   },
-  monologue(el) { requestMonologue(el.dataset.id); },
+  monologue(el) {
+    if (S && S.era === 'oath') { toast('入世中只能看TA公开的举动，听不见心语。'); return; }
+    requestMonologue(el.dataset.id);
+  },
   async probe(el){
     if(!$('#aiEnabled').checked)return toast('请先勾选启用 AI。');
     el.disabled=true;
@@ -1859,7 +2268,7 @@ function onCanvasClick(e) {
   const p = personAt(pt.x, pt.y);
   const tile=[Math.floor(pt.x/T),Math.floor(pt.y/T)];
   const site=S.town.sites.find(a=>a.cells.some(c=>c[0]===tile[0]&&c[1]===tile[1]));
-  if(!twistPick&&site&&!p&&(S.visit||!animalAt(pt))){
+  if(!twistPick&&site&&!p&&S.era!=='oath'&&(S.visit||!animalAt(pt))){
     if(S.visit&&dist(selfPerson(),site)>3)return travel(...tile);
     return openSite(site)
   }
@@ -1881,6 +2290,7 @@ function onCanvasClick(e) {
   const beast=animalAt(pt);
   if(p&&beast&&selectedId===p.id){inspectAnimal(beast.id);return}
   if (p) { selectPerson(p.id);return }
+  if (S.era === 'oath') return;
   if(beast){inspectAnimal(beast.id);return}
   const tx = Math.floor(pt.x / T), ty = Math.floor(pt.y / T);
   if (tx < 0 || tx >= MW || ty < 0 || ty >= MH) return;
@@ -1915,7 +2325,17 @@ function showCtx(e, tx, ty) {
   const button=(act,label,id='',extra='')=>`<button class="ctx-btn" data-act="${act}" data-id="${escAttr(id)}" ${extra}>${label}</button>`;
   const group=(name,items)=>`<details><summary class="ctx-btn">${name} <small>›</small></summary>${items}</details>`;
   const price=n=>S.mode==='free'?'':`<small>信 ${n}</small>`;
-  if(person){
+  if (S.era === 'oath') {
+    if (person && person.alive) {
+      menu.innerHTML = button('selectPerson', esc(person.name) + ' · 查看', person.id) +
+        button('watch', person.watched ? '取消眷顾' : '眷顾', person.id);
+    } else if (person) {
+      menu.innerHTML = button('selectPerson', esc(person.name) + ' · 查看', person.id);
+    } else {
+      menu.hidden = true;
+      return;
+    }
+  } else if(person){
     const p=person;
     menu.innerHTML=button('selectPerson',esc(p.name)+' · 查看',p.id)+(p.alive?
       button('watch',p.watched?'取消关注':'关注',p.id)+button('actBless','赐福',p.id)+
@@ -2019,7 +2439,10 @@ function choices(items,act){
 async function changeView(action,b){
   try{
     const res=await post(action,b);closeModal();applyState(res);
-    if(res.visit)toast('已降临 · 点击附近的人或超凡生物，或按 E 交谈');
+    if(res.visit){
+      descendForced=false;
+      toast(res.era==='oath'?'已下凡 · 走近居民按 E 或点击对方，用选项交谈':'已降临 · 点击附近的人或超凡生物，或按 E 交谈');
+    }
   }catch{}
 }
 async function travel(x,y){
@@ -2045,9 +2468,136 @@ document.addEventListener('keydown',e=>{
 document.addEventListener('change',e=>{
   if(e.target.name==='origin')$('[data-act=entryStart]').textContent=e.target.value==='foreign'?'进入第五年':'落名，世界开始';
 });
+function showReturnNews(r){
+  if(!r)return;
+  const rowsWatch=(r.watched||[]).map(w=>`<div class="mem"><span>${w.alive?'在世':'已故'}</span>${esc(w.name)}${w.alive?'':' · 第 '+(w.day??'?')+' 日'+esc(w.cause||'')+'去世'}</div>`).join('');
+  const deaths=(r.deaths||[]).map(t=>`<div class="mem"><span>死讯</span>${esc(t)}</div>`).join('');
+  const wDeaths=(r.watchedDeaths||[]).map(d=>`<div class="mem"><span>你离开时</span>${esc(d.name)}${esc(d.cause||'')}了（第 ${d.day} 日）。</div>`).join('');
+  const events=(r.events||[]).slice(-12).map(e=>`<div class="mem"><span>第${e.day}日</span>${esc(e.text)}</div>`).join('');
+  const ledger=(r.ledger||[]).slice(-8).map(e=>`<div class="mem"><span>第${e.day}日</span>${esc(e.summary)}</div>`).join('');
+  openModal(`<div class="modal-head"><div><div class="modal-kicker">归来摘要 · 你离开了 ${r.days} 日</div><h3>你离开以后的人间</h3></div><button class="x" data-act="closeModal" aria-label="关闭">✕</button></div>
+    <p class="q-reason">人口从 ${r.start} 变为 ${r.end} · 信仰 ${r.faith}（+${Number(r.faithRate||0).toFixed(3)}/日）。</p>
+    ${wDeaths?`<h4>你错过的人</h4>${wDeaths}`:''}
+    ${rowsWatch?`<h4>你眷顾的人</h4>${rowsWatch}`:''}
+    ${(deaths&&!wDeaths)?`<h4>死讯</h4>${deaths}`:''}
+    ${events?`<h4>这段日子的大事</h4>${events}`:''}
+    ${ledger?`<h4>与你的因果</h4>${ledger}`:''}
+    <div class="modal-foot"><button class="primary-btn" data-act="closeModal">回到人间</button></div>`,{kind:'returnNews',wide:true});
+}
+function oathDescendItems(){
+  return [['new','化身 · 远来的旅人','取一个新名字，亲自走入河湾。'],
+    ['host','附身 · 借一双眼睛','借一个凡人的身体行动（入世中不能心中交谈）。'],
+    ...(S.sleepers||[]).map(p=>[p.id,'唤醒 · '+p.name,'继续这段旅程。'])];
+}
+function openForcedDescent(year){
+  if(!S||S.era!=='oath'||S.visit)return;
+  descendForced=true;
+  ++route;
+  openModal(`<div class="modal-head"><div><div class="modal-kicker">神临之约 · 第 ${S.year} 年</div><h3>天上一载，人间一年。你该下去看看了。</h3></div></div>
+    <p class="q-reason">年末了。必须选择一具化身下凡；至少与一名凡人交谈后才能离开凡间。化身不耗信仰。</p>
+    <div class="q-options">${choices(oathDescendItems(),'vessel')}</div>`,{kind:'forced',wide:true});
+}
+function oathVessel(el){
+  const kind=el.dataset.id;
+  const forced=descendForced;
+  if(kind==='new'){
+    if(forced)return openModal(`<div class="modal-head"><div><div class="modal-kicker">神临之约 · 化身</div><h3>旅人的名字</h3></div></div><p class="q-reason">二十五岁，来自远方。凡人会记得你说过的话。</p><input id="vname" class="text-input" value="沈川" maxlength="12"><select id="vsex" class="text-input" style="margin-top:8px"><option value="m">男</option><option value="f">女</option></select><div class="modal-foot"><button class="primary-btn" data-act="incarnate">在营火旁醒来</button></div>`,{kind:'forced'});
+    return panel('旅人的名字','<input id="vname" class="text-input" value="沈川" maxlength="12"><select id="vsex" class="text-input" style="margin-top:8px"><option value="m">男</option><option value="f">女</option></select><p class="q-reason">二十五岁，来自远方。凡人会记得你说过的话。</p><button class="primary-btn" data-act="incarnate">在营火旁醒来</button>','下凡 · 化身');
+  }
+  if(kind==='host'){
+    const people=S.people.filter(p=>p.alive&&!p.isChild&&p.id!==(S.visit||{}).id);
+    if(forced)return openModal(`<div class="modal-head"><div><div class="modal-kicker">神临之约 · 附身</div><h3>借谁的眼睛？</h3></div></div><p class="q-reason">附身不会让宿主察觉你的存在。点一个人。</p><div class="q-options">${people.map(p=>`<button class="q-opt" data-act="host" data-id="${p.id}"><span class="q-opt-label">${esc(p.name)}</span><span class="q-opt-hint">${esc(p.job||'')} · ${p.age} 岁</span></button>`).join('')}</div>`,{kind:'forced'});
+    return panel('借谁的眼睛？',choices(people.map(p=>[p.id,p.name,(p.job||'')+' · '+p.age+' 岁']),'host'),'下凡 · 附身');
+  }
+  return changeView('enter',{kind:'wake',id:kind,forced:forced});
+}
+function openOathDepart(){
+  pauseWorld();
+  const v=S.visit;if(!v)return;
+  if(v.jailed)return openModal(`<div class="modal-head"><div><div class="modal-kicker">被囚 · 强行离魂</div><h3>要丢下这具身体吗？</h3></div><button class="x" data-act="closeModal">✕</button></div><p class="q-reason">你被${esc(v.jailInfo?.byName||'看守')}囚禁着，不能直接离开。强行离魂会耗 100 点信仰；信仰不足时，会失去一项仍在你手中的权柄。</p><p class="pv-cost">现有信仰：<b>${Number(S.faith||0).toFixed(1)}</b></p><div class="modal-foot"><button class="ghost-btn" data-act="closeModal">再等等</button><button class="primary-btn" data-act="oathLeaveForce">强行离魂</button></div>`,{kind:'depart'});
+  if(v.forced&&!v.met_anyone)return openModal(`<div class="modal-head"><div><div class="modal-kicker">神临之约</div><h3>还不能离开</h3></div><button class="x" data-act="closeModal">✕</button></div><p class="q-reason">至少与一名凡人交谈过后，才能离开凡间。走近一个人，按 E 或点击对方，先打个招呼吧。</p><div class="modal-foot"><button class="primary-btn" data-act="closeModal">知道了</button></div>`,{kind:'depart'});
+  if(v.kind==='host')return changeView('leave',{});
+  panel('离开以后',choices([['independent','自由生活','留在河湾，自己决定日后的人生。'],['sleep','沉睡','时间停驻，下次可从降临菜单唤醒。'],['vanish','消散','身体永久消失，交谈过的人仍保有记忆。']],'fate'),'离开凡间');
+}
+async function oathMeet(p){
+  if(!p)return toast('对方已经走远。');
+  if(dist(p,selfPerson())>3)return toast('请走到对方三格以内。');
+  currentOathId=p.id;meetTurns=[];meetLast=null;talkPending=false;
+  pauseWorld();
+  try{const r=await post('talk',{id:p.id});meetTurns=Array.isArray(r.turns)?r.turns.slice():[];renderOathMeet(p,r);}catch{}
+}
+async function oathTalk(choice){
+  const p=S.people.find(x=>x.id===currentOathId);
+  if(!p||talkPending)return;
+  talkPending=true;
+  const body={id:p.id};if(choice)body.choice=choice;
+  document.querySelectorAll('.modal .oath-opt').forEach(b=>b.disabled=true);
+  let wait=document.querySelector('.modal .talk-wait');
+  if(!wait){
+    wait=document.createElement('div');wait.className='talk-wait';wait.textContent='对方正在斟酌……';
+    const opts=document.querySelector('.modal .q-options');
+    if(opts)opts.before(wait);
+  }
+  try{
+    const r=await post('talk',body);
+    if(r.closed){talkPending=false;closeModal();currentOathId=null;meetTurns=[];await poll();return;}
+    if(r.ended){
+      talkPending=false;closeModal();currentOathId=null;meetTurns=[];
+      await poll();
+      openModal(`<div class="modal-head"><div><div class="modal-kicker">化身陨落</div><h3>你回到了天上</h3></div><button class="x" data-act="closeModal">✕</button></div><p class="reply-text">${esc(r.line||'你的化身死去了。')}</p><p class="q-reason">化身陨落会让你损失信仰，甚至失去一项权柄；休养七日后才能再次下凡。</p><div class="modal-foot"><button class="primary-btn" data-act="closeModal">回到天上</button></div>`,{kind:'defeat'});
+      return;
+    }
+    if(Array.isArray(r.turns))meetTurns.push(...r.turns);
+    const q=S.people.find(x=>x.id===currentOathId)||p;
+    renderOathMeet(q,r);
+  }catch(e){
+    if(!e?.handled)toast('对话没有送达，请再试一次。');
+    if(meetLast)renderOathMeet(p,meetLast);
+  }finally{talkPending=false;}
+}
+function meetTurnHtml(t){
+  if(!t)return '';
+  if(t.who==='narr')return `<div class="turn narr">${esc(t.text||'')}</div>`;
+  if(t.who==='you')return `<div class="turn you"><div class="turn-who">${esc(t.name||'你')}<span class="turn-self">（你）</span></div>${t.note?`<div class="turn-note">${esc(t.note)}</div>`:''}<div class="turn-bubble">${esc(t.text||'')}</div></div>`;
+  return `<div class="turn npc"><div class="turn-who">${esc(t.name||'对方')}${t.ai?'<span class="ai-tag">AI</span>':''}</div>${t.note?`<div class="turn-note">${esc(t.note)}</div>`:''}<div class="turn-bubble">${esc(t.text||'')}</div></div>`;
+}
+function renderOathMeet(p,r){
+  meetLast=r;
+  const ctx=r.context||p||{};
+  const jail=r.jail;
+  const name=ctx.realName||ctx.name||p.name||'陌生人';
+  const choicesHtml=(r.choices||[]).map(c=>`<button class="q-opt oath-opt ${c.kind==='followup'?'followup':''} ${c.disabled?'unavailable':''}" data-act="oathChoice" data-key="${escAttr(c.key)}" ${c.disabled?'disabled':''}>
+      <span class="q-opt-label">${c.kind==='followup'?'<span class="fu-tag">追问</span>':''}${esc(c.label)}${c.authority?`<small class="opt-auth">${esc(c.authority)}</small>`:''}</span>
+      ${(c.hint||c.reason)?`<span class="q-opt-hint">${c.hint?esc(c.hint):''}${c.disabled&&c.reason?`<b class="opt-reason">${esc(c.reason)}</b>`:''}</span>`:''}
+    </button>`).join('');
+  let extra='';
+  if(ctx.observations?.length)extra+=`<p class="q-reason talk-clues">可见线索：${ctx.observations.map(esc).join('；')}</p>`;
+  if(ctx.prayer)extra+=`<p class="q-reason talk-clues">TA 正在祈愿：${esc(ctx.prayer.summary)}</p>`;
+  if(ctx.authority)extra+=`<p class="q-reason talk-clues">TA 手里握着权柄「${esc(ctx.authority)}」。</p>`;
+  if(jail)extra+=`<div class="jail-box"><b>被囚 · ${esc(jail.byName)}</b> 看守着你。${jail.demand?`要求：${esc(jail.demand.label)}（${jail.demand.cost} 信仰）`:`过几日会有人来提要求（第 ${jail.demandDue} 日）。`}${jail.refusals?` 已拒绝 ${jail.refusals} 次。`:''}${jail.complied?` 已顺从 ${jail.complied} 次。`:''}</div>`;
+  let aiNote='';
+  if(r.ai){
+    if(r.ai.used)aiNote=`<div class="ai-note ok">✦ 这段回应由 AI 润色</div>`;
+    else if(r.ai.error)aiNote=`<div class="ai-note warn">⚠ AI 台词生成失败：${esc(r.ai.error)} · 已改用本地台词</div>`;
+    else if(r.ai.configured===false)aiNote=`<div class="ai-note">本地台词 · AI 未启用</div>`;
+  }else if(r.sClass&&r.met&&r.choices?.length){
+    aiNote=`<div class="ai-note">本地台词 · 未请求 AI</div>`;
+  }
+  const stage=meetTurns.length?meetTurns.map(meetTurnHtml).join(''):`<div class="turn narr">对方没有开口。</div>`;
+  openModal(`<div class="modal-head">
+      <div><div class="modal-kicker">${r.met?esc(ctx.job||'凡人'):'未通姓名'}${ctx.age!=null?` · ${ctx.age} 岁`:''}</div><h3>${esc(r.met?name:'陌生人')}${r.met&&r.sClass?'<span class="s-tag">S 级人物</span>':''}</h3></div>
+      <button class="x" data-act="closeMeet" aria-label="关闭">✕</button>
+    </div>
+    ${extra}
+    <div class="talk-stage" id="talkStage">${stage}</div>
+    ${aiNote}
+    <div class="q-options">${choicesHtml||'<p class="empty-note">对方不再多言。</p>'}</div>`,{kind:'meet',wide:true});
+  const st=$('#talkStage');if(st)st.scrollTop=st.scrollHeight;
+}
 async function meet(p){
   if(!p)return toast('对方已经走远。');
   if(dist(p,selfPerson())>3)return toast('请走到对方三格以内。');
+  if(isOath()&&S.visit)return oathMeet(p);
   pauseWorld();
   panel(p.name,'<div id="lines">正在聆听…</div><form id="chatForm"><input maxlength="200" autocomplete="off" placeholder="也可以自己说一句…"><button class="primary-btn">说话</button></form>',
     (p.id===S.visit.id?'意识深处':p.job)+' · 时间已暂停 · '+(S.ai.enabled?'AI 对话，故障时本地回应':'本地回应 · 可问爱、往事、神明'));
@@ -2122,30 +2672,48 @@ Object.assign(ACTIONS,{
   zoomIn(){zoom(1.25)},zoomOut(){zoom(.8)},home(){homeView()},
   descend(){
     pauseWorld();
+    if(S&&S.era==='oath'){descendForced=false;panel('以何身入世？',choices(oathDescendItems(),'vessel'),'入世 · 下凡');return;}
     panel('以何身入世？',choices([['new','化身 · 远来的旅人','取一个新名字，亲自走入河湾。'],['host','附身 · 借一双眼睛','可选择是否让宿主感知你的存在。'],
       ...S.sleepers.map(p=>[p.id,'唤醒 · '+p.name,'继续这段旅程。'])],'vessel'));
   },
   vessel(el){
+    if(S&&S.era==='oath')return oathVessel(el);
     const kind=el.dataset.id;
     if(kind==='new')return panel('旅人的名字','<input id="vname" value="沈川" maxlength="12"><select id="vsex"><option value="m">男</option><option value="f">女</option></select><p>二十五岁，来自远方。凡人会记得你说过的话。</p><button class="primary-btn" data-act="incarnate">在营火旁醒来</button>');
     if(kind==='host')return panel('借谁的眼睛？','<label><input type="checkbox" id="aware"> 让宿主感知我，并能在心中交谈</label>'+
       choices(S.people.filter(p=>p.alive).map(p=>[p.id,p.name,p.job+' · '+p.age+' 岁']),kind));
     changeView('enter',{kind:'wake',id:kind});
   },
-  incarnate(){changeView('enter',{kind:'new',name:$('#vname').value,sex:$('#vsex').value})},
-  host(el){changeView('enter',{kind:'host',id:el.dataset.id,aware:$('#aware').checked})},
+  incarnate(){
+    if(S&&S.era==='oath')return changeView('enter',{kind:'new',name:$('#vname').value,sex:$('#vsex').value,forced:descendForced});
+    changeView('enter',{kind:'new',name:$('#vname').value,sex:$('#vsex').value});
+  },
+  host(el){
+    if(S&&S.era==='oath')return changeView('enter',{kind:'host',id:el.dataset.id,aware:false,forced:descendForced});
+    changeView('enter',{kind:'host',id:el.dataset.id,aware:$('#aware').checked});
+  },
   inner(){meet(selfPerson())},
   near(){
     pauseWorld();
+    if(isOath()){
+      const list=S.people.filter(p=>p.alive&&p.id!==S.visit.id&&dist(p,selfPerson())<=3).map(p=>[p.id,p.name+' · '+(p.job||'')]);
+      panel('身边的人',choices(list,'meet')||'三格之内无人，往营火旁走走吧。','入世 · 凡间');
+      return;
+    }
     panel('身边的生灵',choices(S.people.concat(S.wild.animals.filter(a=>a.species).map(a=>({...a,alive:true}))).filter(p=>p.alive&&p.id!==S.visit.id&&dist(p,selfPerson())<=3).map(p=>[p.id,p.name,p.job]),'meet')||'三格之内无人，往营火旁走走吧。');
   },
   meet(el){meet(S.people.concat(S.wild.animals).find(p=>p.id===el.dataset.id))},
   depart(){
+    if(S&&S.era==='oath')return openOathDepart();
     pauseWorld();
     if(S.visit.kind==='host')return changeView('leave',{});
     panel('离开以后',choices([['independent','自由生活','留在河湾，自己决定日后的人生。'],['sleep','沉睡','时间停驻，下次可从降临菜单唤醒。'],['vanish','消散','身体永久消失，交谈过的人仍保有记忆。']],'fate'));
   },
   fate(el){changeView('leave',{fate:el.dataset.id})},
+  oathChoice(el){oathTalk(el.dataset.key)},
+  closeMeet(){closeModal();currentOathId=null},
+  oathLeaveForce(){changeView('leave',{force:true,fate:'vanish'})},
+  reforge(el){post('oath',{op:'reforge',name:el.dataset.name}).then(res=>{applyState(res);showLedger();toast('开始以香火重铸权柄。');}).catch(()=>{})},
   async archive(){
     if(S.speed)applyState(await post('speed',{value:0}));
     const r=await post('archive');
@@ -2341,11 +2909,25 @@ function checkLetters(){
   if(e){
     if(modalKind==='danger'&&$('#crisis')?.dataset.id===String(e.id))return;
     ++route;hideCtx();
+    if(S.era==='oath'){
+      const p=citizen(e.pid);const cost=Number(e.cost||0);const can=Number(S.faith||0)>=cost-1e-9;
+      openModal(`<div class="earth" id="crisis" data-id="${e.id}"><div class="modal-kicker">第 ${e.day} 日 · 时间静止 · 庇护（第 ${e.count||1} 次）</div><h2>${esc(p?.name||'有人')} 命悬一线</h2>
+      <p>若不出手，命运将是「${esc(e.cause)}」。</p>
+      <p class="pv-cost">${cost?`庇护需要 <b>${cost}</b> 点信仰（现有 ${Number(S.faith||0).toFixed(1)}）`:'这是第一次庇护，不耗信仰'}</p>
+      ${can?'':`<p class="pv-reason">信仰不足（还差 ${(cost-Number(S.faith||0)).toFixed(1)}），你伸不出手。</p>`}
+      <p class="hint-small">60 秒内不作决定，或你不在凡间时，视为不救。</p>
+      <div class="q-options">
+        <button class="q-opt" data-act="rescue" data-id="1" ${can?'':'disabled'}><span class="q-opt-label">庇护${cost?`（花 ${cost} 信仰）`:''}</span><span class="q-opt-hint">金光护住TA，至少守护五日。时间保持暂停。</span></button>
+        <button class="q-opt" data-act="rescue" data-id="0"><span class="q-opt-label">不救</span><span class="q-opt-hint">让命运继续。这会记入你的神迹簿。</span></button>
+      </div></div>`,{kind:'danger'});
+      return;
+    }
     openModal(`<div class="earth" id="crisis" data-id="${e.id}"><div class="modal-kicker">第 ${e.day} 日 · 时间静止</div><h2>${S.visit?'远方有人':esc(citizen(e.pid)?.name||'有人')} 命悬一线</h2>
     <p>若不出手，命运将是「${esc(e.cause)}」。</p>${choices([[1,'降下护盾','至少守护五日，直到当前灾害过去。时间保持暂停。'],[0,'让命运继续','接受这次死亡。']],'rescue')}</div>`,{kind:'danger'});
     return
   }
   if(modalKind==='danger')closeModal();
+  if(S.era==='oath')return;
   const tray=$('#omens');
   for(const node of [...tray.children]){
     if(!S.highlights.some(h=>h.id===+node.dataset.id))node.remove();
@@ -2604,7 +3186,7 @@ Object.assign(ACTIONS,{
  const entries=Object.entries(z.spirits).filter(([id])=>id.startsWith(k));
  const people=S.people.filter(p=>entries.some(([,v])=>p.id===v));
  const wild=entries.filter(([,v])=>z.animals.some(a=>a.id===v)).length;
- return '<p><b>'+k+' · 野外 '+wild+'/'+entries.length+'</b>　'+['生火 → 冶炼 → 火海','引水增粮','御风 → 疾行 → 飞行','岩甲 → 采矿筑山 → 点石成金','电能 → 短距闪现 → 长距闪现'][i]+'<br>'+people.map(p=>esc(p.name)+(p.alive?'':'（随葬）')+' × '+entries.filter(([,v])=>v===p.id).length).join('、')+'</p>'
+ return '<p><b>'+k+' · 野外 '+wild+'/'+entries.length+'</b>　'+['生火 → 冶炼 → 火海','引水增粮 → 润泽 → 唤雨','御风 → 疾行 → 飞行','岩甲 → 采矿筑山 → 点石成金','电能 → 短距闪现 → 长距闪现'][i]+'<br>'+people.map(p=>esc(p.name)+(p.alive?'':'（随葬）')+' × '+entries.filter(([,v])=>v===p.id).length).join('、')+'</p>'
  }).join('')+'';
   panel('超凡 · 遗匣',overview+`<p>时间会磨损意志，却不会磨损超凡。分开承接会撕裂残志。无人知晓匣中还剩多少旧念。</p>
   <h3>随葬特性</h3>${graves.map(p=>`<button class="path" data-act="relicGrave" data-id="${esc(p.id)}">封存 · ${esc(p.name)}（${items.filter(([,v])=>v===p.id).length} 份）</button>`).join('')||'暂无'}
@@ -2631,7 +3213,7 @@ Object.assign(ACTIONS,{
  packs(){
    pauseWorld();
    const z=S.wild, clans=z.clans||{};
-   const info={水:'共疗 · 每季为受伤同族恢复一点生命',火:'合猎 · 五格内有同族时伤害增加一点',风:'巡游 · 追猎时多走一步',土:'筑巢 · 兽群争斗时减伤一点，至少受到一点伤害',雷:'疾袭 · 主动出击时胜算提高'};
+   const info={水:'共疗 · 每季为受伤同族恢复一点生命；族人引水增粮、润泽病患、高阶唤雨',火:'合猎 · 五格内有同族时伤害增加一点',风:'巡游 · 追猎时多走一步',土:'筑巢 · 兽群争斗时减伤一点，至少受到一点伤害',雷:'疾袭 · 主动出击时胜算提高'};
    const records=Object.entries(clans).filter(([,c])=>c.name).sort((a,b)=>Number(!!b[1].war)-Number(!!a[1].war)).map(([id,c])=>{
      const kin=z.animals.filter(a=>a.pack===id), chief=kin.find(a=>a.id===c.chief), m=chief?.mind;
      const state=!kin.length?'消亡':c.war?'交战':c.peace>S.day?'休战':c.policy;
