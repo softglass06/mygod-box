@@ -328,6 +328,7 @@ def plant(w,people,busy,d):
     for p in sorted(people,key=lambda q:abs(q['x']-x)+abs(q['y']-y)):
         if (p['id'] in busy or p['id']==(w.get('visit') or {}).get('id') or
                 W.is_sick(w,p) or W.age_years(w,p)<16 or p['state']=='pray'):continue
+        if abs(p['x']-x)+abs(p['y']-y)>28:continue
         path=land.route(w,p,{(x,y)})
         if not path:continue
         busy.add(p['id'])
@@ -341,3 +342,5 @@ def plant(w,people,busy,d):
             z.pop('planting')
             note(w,p['name']+'亲手补种了一棵树。',p)
         return
+    # No reachable worker. Retry another stump on the next planting day.
+    z.pop('planting',None)

@@ -17,9 +17,19 @@ class LegacyTests(unittest.TestCase):
             w=self.make(size=size)
             rows=W._tiles(w)
             self.assertEqual(len(rows),size*3//5)
-            self.assertTrue(all(len(row)==size and 1 in row for row in rows))
+            self.assertTrue(all(len(row)==size for row in rows))
+            self.assertTrue(any(1 in row for row in rows))
             self.assertTrue(W.walkable(w,21,12))
             self.assertFalse(any(5 in row for row in rows))
+
+    def test_terrain_seed(self):
+        def tiles(seed):
+            w=W.create_world(seed)
+            L.setup(w,{})
+            return W._tiles(w)
+        self.assertEqual(tiles(3),tiles(3))
+        waters={tuple(x for x,v in enumerate(tiles(i)[11]) if v==1) for i in range(12)}
+        self.assertGreater(len(waters),4)
 
     def test_empty(self):
         w=self.make(count=0)

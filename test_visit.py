@@ -16,6 +16,40 @@ class Visit(unittest.TestCase):
         self.w=self.g.world
         self.w['speed']=0
 
+    def test_cancel_skip(self):
+        with self.g.lock:
+            self.call('story',dict(op='away',years=100))
+            self.g._journey_step()
+            self.assertTrue(self.g.state()['journey'])
+            result=self.call('speed',dict(value=3))
+            self.assertEqual(result['speed'],3)
+            self.assertIsNone(result['journey'])
+            self.assertGreater(result['returnNews']['days'],0)
+            self.assertLess(result['returnNews']['days'],6000)
+
+    def test_inquiry(self):
+        self.call('enter',dict(kind='new'))
+        def ask(choice=''):
+            return self.call('talk',dict(id='p1',choice=choice))
+        self.assertIn('hint',ask()['options'])
+        self.assertIn('detail',ask('hint')['options'])
+        clues=ask('detail')['clues']
+        self.assertEqual(len(clues),2)
+        self.g._load()
+        self.assertEqual(ask()['clues'],clues)
+        for i in range(4):
+            result=ask(str(i))
+            if 'recall' in result['options']:break
+        self.assertIn('recall',result['options'])
+        self.assertEqual(ask('recall')['history'][-1]['reply'],result['clues'][-1])
+
+    def test_custom_secret(self):
+        self.w['people'][0]['secret']='我藏了一封信。'
+        self.call('enter',dict(kind='new'))
+        for topic in ['hint','detail','promise']:
+            result=self.call('talk',dict(id='p1',choice=topic))
+            self.assertEqual('藏了一封信' in str(result),topic=='promise')
+
     def test_avatar_relations_repaired(self):
         v=self.call("enter",dict(kind="new"))["visit"]["id"]
         self.call("leave",dict(fate="independent"))

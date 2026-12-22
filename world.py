@@ -897,6 +897,11 @@ def move_toward(w, p, rnd):
         spot = nearest_walkable(w,*goal)
         if spot:
             p['tx'],p['ty'] = goal = tuple(spot)
+    blocked=p.get('_blocked')
+    if blocked and tuple(blocked[:2])==goal and w['day']<blocked[2]:
+        p.update(state='idle',task=None,tx=None,ty=None)
+        p['with']=None
+        return
     path = p.get('_route', [])
     if (not path or tuple(path[-1]) != goal or
         abs(path[0][0]-start[0])+abs(path[0][1]-start[1]) > 1 or
@@ -928,7 +933,10 @@ def walking_path(w,start,goal):
     todo=[(0,0,start)]
     parent={start:None}
     costs={start:0}
-    while todo:
+    # Bound unsuccessful searches on disconnected islands, even on 640-wide maps.
+    budget=max(768,8*(abs(start[0]-goal[0])+abs(start[1]-goal[1])))
+    while todo and budget:
+        budget-=1
         _,neg,cell=heappop(todo)
         if -neg!=costs[cell]:continue
         if cell==goal:

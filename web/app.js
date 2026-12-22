@@ -117,28 +117,41 @@ async function post(action, body = {}) {
   return data;
 }
 /* ------------------------------------------------------------------ 状态轮询 */
-let gameExited=false;
+let gameExited=false, failedPolls=0;
+const retiredSessions=new Set();
 async function poll() {
   if(gameExited)return;
   if (polling) return;
   polling = true;
   try {
-    const res = await fetch('/api/state', { cache: 'no-store' });
-    if (res.ok) applyState(await res.json());
-  } catch (e) { /* 服务未启动或正在重启 */ }
+    const res = await fetch('/api/state', { cache: 'no-store',signal:AbortSignal.timeout(10000) });
+    if(!res.ok)throw new Error('读取世界失败');
+    applyState(await res.json());
+    failedPolls=0;
+  } catch (e) {
+    if(++failedPolls===3)toast('暂时无法同步世界，正在重连。');
+    if(failedPolls===1)console.error(e)
+  }
   finally { polling = false; }
 }
 function applyState(s, opts = {}) {
   if(gameExited)return;
   if (!s || typeof s !== 'object') return;
   const wasStarted = !!(S && S.started);
-  if (s.started && S?.started && s.rev<S.rev) return;
+  if(retiredSessions.has(s.session))return;
+  if(S?.session && s.session && S.session!==s.session){
+    retiredSessions.add(S.session);
+    closeModal();hideCtx();hudCache='';selectedId=null;twistPick=null;
+    entryOpen=true;
+  }else if(S && s.rev<S.rev)return;
   if ((s.visit?.id||null)!==(S?.visit?.id||null) || !wasStarted) {
     selectedId=null; twistPick=null; hideCtx(); clearNotices();
     cam={x:0,y:0,z:s.visit?2.4:1};
     if (S?.visit && !s.visit) closeModal();
   }
+  const cameBack=S?.journey&&!s.journey;
   S = s;
+  if(cameBack&&s.returnNews&&!s.danger?.length)toast('已返回 · 经过 '+s.returnNews.days+' 日，人口从 '+s.returnNews.start+' 变为 '+s.returnNews.end);
   if(s.map){MW=s.map.w;MH=s.map.h}
   document.body.classList.toggle('visiting',!!s.visit);
   if (!s.started) {
@@ -313,7 +326,7 @@ async function startWorld() {
   const names = inputs.map(i => i.value.trim());
   try {
     const origin=$('input[name=origin]:checked').value;
-    const res = await post('start', { mode: entryMode, names:origin==='foreign'?DEFAULT_NAMES:names, origin, count:+$('#count').value,groups:+$('#groups').value,kin:$('#kin').value,hard:$('#hard').selectedIndex,pace:$('#pace').selectedIndex,size:+$('#worldSize').value, fate:origin==='foreign'?'fixed':$('#destiny').value,profiles:readProfiles(),land:['plain','lake','forest'][Math.floor(Math.random()*3)] });
+    const res = await post('start', { mode: entryMode, names:origin==='foreign'?DEFAULT_NAMES:names, origin, count:+$('#count').value,groups:+$('#groups').value,kin:$('#kin').value,hard:$('#hard').selectedIndex,pace:$('#pace').selectedIndex,size:+$('#worldSize').value, fate:origin==='foreign'?'fixed':$('#destiny').value,profiles:readProfiles(),land:'natural' });
     pos = {};
     selectedId = null;
     twistPick = null;
@@ -331,6 +344,30 @@ async function startWorld() {
   } catch (e) { /* toast 已提示 */ }
 }
 /* ------------------------------------------------------------------ HUD */
+// Preserve the button under the pointer while a new day is rendered.
+$('#hud').addEventListener('pointerdown',e=>{
+  const button=e.target.closest('button');
+  if(button && e.button===0)button.setPointerCapture(e.pointerId);
+});
+function patchHud(html){
+  const root=$('#hud');
+  const template=document.createElement('template');
+  template.innerHTML=html;
+  function sync(parent,next){
+    for(let i=0;i<next.childNodes.length;i++){
+      const a=parent.childNodes[i],b=next.childNodes[i];
+      if(!a){parent.append(b.cloneNode(true));continue}
+      if(a.isEqualNode(b))continue;
+      if(a.nodeName!==b.nodeName){a.replaceWith(b.cloneNode(true));continue}
+      if(a.nodeType===3){a.data=b.data;continue}
+      for(const attr of [...a.attributes])if(!b.hasAttribute(attr.name))a.removeAttribute(attr.name);
+      for(const attr of b.attributes)if(a.getAttribute(attr.name)!==attr.value)a.setAttribute(attr.name,attr.value);
+      sync(a,b)
+    }
+    while(parent.childNodes.length>next.childNodes.length)parent.lastChild.remove()
+  }
+  sync(root,template.content)
+}
 function renderHud() {
   if (!S || !S.started) return;
   const sp = [['⏸', 0], ['1×', 1], ['3×', 3], ['10×', 10]].map(([l, v]) =>
@@ -345,7 +382,7 @@ function renderHud() {
       <div class="date">神历 <b>${S.year}</b> 年 · ${S.legacy?.season||''} 第 ${S.dayOfYear} 日</div>
     </div>
     <div class="hud-mid">
-      <div class="speeds">${sp}<button data-act="skip" title="暂离人间">»</button></div>
+      <div class="speeds">${sp}<button class="spd skip-years" data-act="skip" title="暂离人间，跳过若干年">${S.journey?"返回":"跨年"}</button></div>
       ${resources()}
     </div>
     <div class="hud-right">
@@ -358,17 +395,18 @@ function renderHud() {
   if(S.visit){
     if(hudCache==='visit'+S.visit.id+'-'+S.day+'-'+S.speed)return;
     const me=selfPerson();
-    $('#hud').innerHTML='<div class="hud-left">凡间 2.0 先行 · '+esc(me.name)+'　神历 '+S.year+' 年 '+S.dayOfYear+' 日</div><div class="speeds">'+sp+'</div><div class="hud-right">'+(S.visit.aware?'<button class="hud-btn" data-act="inner">心中交谈</button>':'')+'<button class="hud-btn" data-act="archive">读史</button><button class="hud-btn" data-act="near">身边的人</button><button class="hud-btn" data-act="depart">离开凡间</button></div>';
+    patchHud('<div class="hud-left">凡间 2.0 先行 · '+esc(me.name)+'　神历 '+S.year+' 年 '+S.dayOfYear+' 日</div><div class="speeds">'+sp+'</div><div class="hud-right">'+(S.visit.aware?'<button class="hud-btn" data-act="inner">心中交谈</button>':'')+'<button class="hud-btn" data-act="archive">读史</button><button class="hud-btn" data-act="near">身边的人</button><button class="hud-btn" data-act="depart">离开凡间</button></div>');
     hudCache='visit'+S.visit.id+'-'+S.day+'-'+S.speed;return;
   }
   if (html !== hudCache) {
     hudCache = html;
-    $('#hud').innerHTML = html;
+    patchHud(html);
   }
 }
 function updateHint() {
   const el = $('#mapHint');
   if (!el || !S || !S.started) return;
+  if(S.journey){el.textContent='跨年中 · 已过 '+(S.day-S.journey.begin)+' / '+(S.journey.end-S.journey.begin)+' 日 · 点击返回可提前结束';return}
   if(S.visit){el.textContent='WASD / 方向键移动 · 点击地面行走 · 点附近的人交谈 · '+(S.speed?('每 '+(120/S.speed)+' 秒过一天'):'时间已暂停，点倍率继续')+'';return;}
   if (twistPick) {
     const p = S.people.find(x => x.id === twistPick.source);
@@ -1923,13 +1961,30 @@ async function meet(p){
   panel(p.name,'<div id="lines">正在聆听…</div><form id="chatForm"><input maxlength="200" autocomplete="off" placeholder="你还记得从前的事吗？"><button class="primary-btn">说话</button></form>',
     (p.id===S.visit.id?'意识深处':p.job)+' · 时间已暂停 · '+(S.ai.enabled?'AI 对话，故障时本地回应':'本地回应 · 可问爱、往事、神明'));
   const form=$('#chatForm'), inp=form.querySelector('input'), btn=form.querySelector('button');
-  async function send(text){
+  const topics=document.createElement('div');
+  topics.className='talk-topics';
+  form.before(topics);
+  async function send(text,choice){
     btn.disabled=true;btn.textContent='聆听…';
     try{
-      const r=await post('talk',{id:p.id,text});
+      const r=await post('talk',{id:p.id,text,choice});
       if(!form.isConnected)return;
       const log=$('#lines');
       log.innerHTML=r.history.map(h=>'<div class="mine">'+esc(h.ask)+'</div><div class="them">'+esc(h.reply)+'<small>第 '+h.day+' 日 · '+esc(h.source)+'</small></div>').join('')||'<p>你们还没有说过话。</p>';
+      topics.replaceChildren();
+      if(r.clues?.length){
+        const note=document.createElement('div');
+        note.className='talk-notes';
+        note.textContent='线索 · '+r.clues.join('　');
+        topics.append(note)
+      }
+      for(const [key,label] of Object.entries(r.options||{})){
+        const option=document.createElement('button');
+        option.className='mini-btn';
+        option.dataset.choice=key;option.textContent=label;
+        option.onclick=()=>{if(!btn.disabled)send('',key)};
+        topics.append(option)
+      }
       log.scrollTop=log.scrollHeight;inp.value='';inp.focus();
     }catch{}finally{btn.disabled=false;btn.textContent='说话';}
   }
@@ -2022,6 +2077,11 @@ function speechLevel(p,s){
   if(chatter.size>200)chatter.delete(chatter.keys().next().value);
   return level
 }
+const workLines={
+  '补种':['我去栽棵树。','这块地还湿着，正好栽苗。','小树可别让羊啃了。','等它长大，孩子们就有树荫了。'],
+  '伐木':['树要倒了，退后些！','往旁边让让，别让树枝砸着！','再一斧就倒了！','听见响了吗？快躲开！'],
+  '采矿':['石缝里有铁！','看这矿纹，还能往下挖。','得把这些矿石运回去。','这一镐震得我手发麻。']
+};
 function drawSpeech(g,people){
   const boxes=[];
   g.save();
@@ -2036,7 +2096,9 @@ function drawSpeech(g,people){
     if(repeat>=2)continue;
     const height=repeat?25:34;
     g.font=(repeat?'12px':'bold 15px')+' "Microsoft YaHei",sans-serif';
-    const line=repeat?s.text:p.name+' · '+s.kind+'  '+s.text,w=Math.min(CW-10,g.measureText(line).width+24);
+    const lines=workLines[s.kind];
+    const words=lines?lines[(s.until*7+p.name.charCodeAt(0)+s.kind.length)%lines.length]:s.text;
+    const line=repeat?words:p.name+' · '+s.kind+'  '+words,w=Math.min(CW-10,g.measureText(line).width+24);
     const x=Math.max(4,Math.min(CW-w-4,cx-w/2));
     let y=Math.max(6,cy-60);
     while(boxes.some(b=>Math.abs(y-b.y)<42&&x<b.x+b.w&&x+w>b.x))y+=44;
@@ -2162,15 +2224,14 @@ function checkLetters(){
     if(!S.highlights.some(h=>h.id===+node.dataset.id))node.remove();
   }
   if(!S.visit&&!modalKind){
-    const crisis=S.highlights.find(h=>h.urgent&&!shownEvents.has(h.id));
-    if(crisis){openHighlight(crisis);return}
-    for(const h of S.highlights){
+
+    for(const h of [...S.highlights].sort((a,b)=>Number(!!b.urgent)-Number(!!a.urgent))){
       if(tray.childElementCount>=2)break;
       if(shownEvents.has(h.id))continue;
       shownEvents.add(h.id);
       const b=document.createElement('button');
       b.dataset.act='readHighlight';b.dataset.id=h.id;
-      b.innerHTML='<small>人物志　·　第 '+h.day+' 日</small><strong>'+esc(citizen(h.pid)?.name||'佚名')+'</strong>'+esc(h.text)+'<small>查看事迹　›</small>';
+      b.innerHTML='<small>'+(h.urgent?'危局':'人物志')+'　·　第 '+h.day+' 日</small><strong>'+esc(citizen(h.pid)?.name||'佚名')+'</strong>'+esc(h.text)+'<small>查看事迹　›</small>';
       tray.append(b);
       setTimeout(async()=>{
         if(!b.isConnected)return;
@@ -2465,14 +2526,15 @@ Object.assign(ACTIONS,{
  moreWorld(){
  pauseWorld();panel('万象','<div class="realm">'+[['roster','众生'],['civ','文明'],['packs','兽族'],['ledger','资源'],['relics','超凡'],['settings','设置']].map(([act,label])=>'<button data-act="'+act+'">'+label+'</button>').join('')+'</div>')
  },
- skip(){pauseWorld();panel('暂离人间',choices([10,50,100].map(n=>[n,'离去 '+n+' 年','关注者遇险时提前返回']),'away'))
+ skip(){if(S.journey)return post('speed',{value:0}).then(applyState).catch(()=>{});panel('暂离人间',choices([10,50,100].map(n=>[n,'离去 '+n+' 年','关注者遇险时提前返回']),'away'))
  },
  quietMode(){closeModal();document.body.classList.add('observeOnly')},
  bubbleSwitch(){quietBubbles=!quietBubbles;toast(quietBubbles?'已隐藏对白':'已显示对白')},
  observeOnly(){closeModal();document.body.classList.add('observeOnly')},
- away(el){el.closest('.earth').innerHTML='岁月流逝中……';story('away',{years:+el.dataset.id},()=>{
- const a=S.returnNews;panel('重返人间','离去 '+a.days+' 日，人口从 '+a.start+' 变为 '+a.end+'。<p>仍在世的关注者 '+S.people.filter(p=>p.watched&&p.alive).length+' 人</p>'+S.wild.log.filter(([d])=>d>S.day-a.days).slice(-8).map(([d,m])=>'<div>第 '+d+' 日　'+esc(m)+'</div>').join(''))
- })}
+ away(el){
+   el.disabled=true;
+   story('away',{years:+el.dataset.id}).finally(()=>el.disabled=false)
+ }
 })
 function elements(id){
  return [...'火水风土雷'].flatMap(k=>{

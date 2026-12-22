@@ -35,6 +35,8 @@ class Game:
         self.lock = threading.RLock()
         self.world = None
         self.rev = 0
+        self.session = secrets.token_hex(8)
+        self.journey = None
         self.pending = None
         self._acc = 0.0
         self._dirty = False
@@ -91,23 +93,67 @@ class Game:
         self._dirty = False
 
     # ------------------------------------------------------------------ 后台
+    def _autosave(self):
+        try:
+            self._save()
+            self._save_failed=False
+        except OSError:
+            # A locked save file must not terminate the clock thread.
+            self._last_save=time.monotonic()
+            if not getattr(self,'_save_failed',False):
+                world.add_notice(self.world,'world','自动保存失败，稍后重试。请检查磁盘空间与存档权限。')
+                self._save_failed=True
+                self.rev+=1
+
+    def _journey_step(self):
+        w=self.world
+        trip=self.journey
+        deadline=time.monotonic()+.05
+        for _ in range(40):
+            world.advance_day(w)
+            if w['day']>=trip['end'] or w.get('danger') or not world.alive_people(w):
+                self._finish_journey()
+                break
+            if time.monotonic()>=deadline:break
+        self.rev+=1
+        self._dirty=True
+        if not self.journey or time.monotonic()-self._last_save>2.5:self._autosave()
+
+    def _finish_journey(self):
+        if not self.journey:return
+        trip,self.journey=self.journey,None
+        self.world['returnNews']=dict(days=self.world['day']-trip['begin'],start=trip['population'],
+                                      end=len(world.alive_people(self.world)))
+
     def _tick_loop(self):
         last = time.monotonic()
         while not self._stop.is_set():
-            time.sleep(0.05)
+            time.sleep(.005 if self.journey else .05)
             now = time.monotonic()
             dt = min(0.5, now - last)
             last = now
             with self.lock:
                 if self._stop.is_set():
                     return
+                if self.pending and now-self.pending.get('created',now)>120:
+                    self.pending=None
                 if not self.world or self.pending:
+                    continue
+                if self.journey:
+                    try:self._journey_step()
+                    except Exception:
+                        import traceback
+                        self._finish_journey()
+                        world.add_notice(self.world,'world','跨年推演中断，已返回。')
+                        self.rev+=1
+                        try:(self.data_dir/'simulation-error.log').write_text(traceback.format_exc(),encoding='utf8')
+                        except OSError:pass
                     continue
                 speed = self.world.get('speed', 0)
                 rate = day_rate(speed, bool(self.world.get('visit')))
                 if rate <= 0:
                     if self._dirty and now - self._last_save > 2.5:
-                        self._save()
+                        self._autosave()
                     continue
                 self._acc += rate * dt
                 days = int(self._acc)
@@ -134,7 +180,7 @@ class Game:
                     self.rev += 1
                     self._dirty = True
                 if self._dirty and now - self._last_save > 2.5:
-                    self._save()
+                    self._autosave()
 
     def _thought_loop(self):
         while not self._stop.is_set():
@@ -216,11 +262,12 @@ class Game:
     # ------------------------------------------------------------------ 状态
     def state(self):
         with self.lock:
-            base = {'ai': self.ai.status(), 'rev': self.rev}
+            base = {'ai': self.ai.status(), 'rev': self.rev, 'session': self.session}
             if not self.world:
                 return dict(base, started=False)
             snap = world.snapshot(self.world)
             snap['land']=land.view(self.world)
+            snap['journey']=self.journey
             return dict(base, started=True, **snap)
 
     # ------------------------------------------------------------------ 对外动作
@@ -234,12 +281,14 @@ class Game:
             if action=='story' and body.get('op')=='seen':
                 w=self._require()
                 w['letters']=[e for e in w.get('letters',[]) if not (
-                    e['id']==body.get('id') and e['kind'] in ('荐','大事') and not e.get('urgent'))]
+                    e['id']==body.get('id') and e['kind'] in ('荐','大事') )]
                 self.rev+=1
                 self._dirty=True
                 return self.state()
             if self.world and self.world.get('danger') and not (action=='story' and body.get('op')=='rescue'):
                 raise Reject('请先决定是否救人。')
+            if self.journey and action not in ('speed','archive','journal'):
+                raise Reject('正在跨年，点击返回或倍率即可提前结束。')
             if action=='story':
                 w=self._require()
                 op=body.get('op')
@@ -251,11 +300,8 @@ class Game:
                     before=w['day']
                     start=len(world.alive_people(w))
                     w['speed']=0
-                    before_id=w['next_id']
-                    for _ in range(years*world.YEAR_DAYS):
-                        world.advance_day(w)
-                        if w.get('danger') or not world.alive_people(w) or any(e.get('urgent') and e['id']>=before_id for e in w.get('letters',[])):break
-                    w['returnNews']=dict(days=w['day']-before,start=start,end=len(world.alive_people(w)))
+                    self.journey=dict(begin=before,end=before+years*world.YEAR_DAYS,population=start)
+                    self._acc=0
                 elif op=='relic':
                     import incarnation
                     incarnation.command(w,body)
@@ -363,7 +409,7 @@ class Game:
         self._acc = 0.0
         self.world = w
         self.pending = None
-        self.rev = 1
+        self.rev += 1
         self._dirty = False
         self._save()
         return self.state()
@@ -372,6 +418,8 @@ class Game:
         self.world = None
         self.pending = None
         self.rev = 0
+        self.session = secrets.token_hex(8)
+        self.journey = None
         try:
             if self.world_path.exists():
                 self.world_path.unlink()
@@ -384,6 +432,7 @@ class Game:
         value = body.get('value')
         if type(value) is not int or value not in SPEED_RATE:
             raise Reject('无效的时间流速。')
+        self._finish_journey()
         if value and self.pending:self.pending=None
         w['speed'] = value
         self.rev+=1

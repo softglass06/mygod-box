@@ -74,7 +74,9 @@ def reply(w,q,text):
     feeling=q.get('impression','') or q.get('decision','')
     if tw and not feeling:
         target=W.by_id(w,tw['target'])
-        if target:feeling='我一见到'+target['name']+'就心跳得厉害。明明从前并非如此，我还没有想好怎么办。'
+        if target and tw['layer'] in ('恐惧','憎恨'):
+            feeling='我一见到'+target['name']+'，心里就生出一股'+tw['layer']+'。我知道，那是神的手笔。'
+        elif target:feeling='我一见到'+target['name']+'就心跳得厉害。明明从前并非如此，我还没有想好怎么办。'
     if tw and tw['layer']=='记忆' and not feeling.startswith('每次想到'):
         target=W.by_id(w,tw['target'])
         if target:feeling='奇怪的是，我回忆从前，脑海中站着的却总是'+target['name']+'。'
@@ -98,7 +100,7 @@ def spotlight(w,p,kind,text):
            day=w['day'],text=text,urgent=urgent)
     letters.append(e)
     w.setdefault('archive',[]).append(dict(e,kind='人物'))
-    if urgent and not w.get('visit'):w['speed']=0
+
 
 def recommend(w,p,kind,text):
     if not p or not p['alive']:return

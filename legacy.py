@@ -4,19 +4,61 @@ import math
 import world as W
 
 def terrain(w):
+    """Blend continuous height and moisture fields with a winding river basin."""
     m=w['map']
-    r=random.Random(w['seed'])
-    a,b,c=[r.random()*6 for _ in range(3)]
+    width,height=m['w'],m['h']
+    rng=random.Random(w['seed'] ^ 0x1A2B)
     sin,cos=math.sin,math.cos
+    phase=[rng.uniform(0,math.tau) for _ in range(8)]
+    a,b,c,d,e,f,g,h=phase
+    scale=rng.uniform(.65,1.45)
+    sea=rng.uniform(-1.85,-.78)
+    ridge=rng.uniform(1.35,2.1)
+    axis=rng.uniform(.12,.88)
+    orientation=rng.choice(('north','east','delta','lakes'))
+    cx,cy=W.CAMP
     for y,row in enumerate(m['tiles']):
-        river=10+round(2*sin(y/5)+min(1,max(0,(y-20)/75))*min(40,m['w']*.32)*(1+sin(y/47)))
-        for x in range(len(row)):
-            if (x-21)**2+(y-12)**2<=9 or row[x]==6 and x<27 and y<18:continue
-            h=sin(x/13+a)+cos(y/10+b)+sin((x+y)/21+c)+.38*cos(x/4-y/5)+.18*sin(y/2+x/3)
-            h*=min(1,max(0,(math.hypot(x-21,y-12)-12)/15))
-            dist=abs(x-river)
-            row[x]=1 if dist<=1 or h<-1.8 else 2 if dist<=2 or h<-1.63 else 9 if h>2.15 else 3 if math.hypot(x-21,y-12)>6 and r.random()<.15+.105*sin(x/8+y/7+a) else 0
+        river=width*axis+min(width*.16,23)*sin(y/19+a)+3*sin(y/6+b)
+        river=max(3,min(width-4,river))
+        radius=1.65+.8*cos(y/8+c)
+        for x in range(width):
+            u,v=x*scale,y*scale
+            dist=math.hypot(x-cx,y-cy)
+            if dist<=3 or (row[x]==6 and dist<6):continue
+            if dist<5.5:
+                row[x]=0
+                continue
+            level=(sin(u/11+b)+cos(v/13+c)+.72*sin((u+v)/8+d)
+                   +.45*cos((u-v)/5+e)+.22*sin(u/2+v/3+f)+rng.uniform(-.09,.09))
+            level+=max(0,10-dist)*.32
+            bank=abs(x-river)-radius
+            if orientation=='east':
+                bank=abs(y-height*axis-min(height*.18,19)*sin(x/17+a)-2*cos(x/4+b))-radius
+            elif orientation=='delta':
+                fork=river+min(width*.4,max(0,y-height*.2)*.7)+4*sin(y/7+a)
+                bank=min(bank,abs(x-fork)-radius*.7)
+            elif orientation=='lakes':
+                bank=10
+            forest=sin(u/6+g)+cos(v/5+h)+.55*sin((u-v)/3+a)
+            if level<sea or bank<0:tile=1
+            elif level<sea+.17 or bank<1:tile=2
+            elif level>ridge and dist>9:tile=9
+            else:tile=3 if rng.random()<max(.025,min(.77,.15+.25*forest)) else 0
+            row[x]=tile
+    # Keep the original settlement accessible even where a river bends around it.
+    for p in W.alive_people(w):
+        if not W.walkable(w,round(p['x']),round(p['y'])):
+            spot=W.nearest_walkable(w,round(p['x']),round(p['y']))
+            if spot:p['x'],p['y']=spot
+    # A small accessible woodlot provides food and timber even on dry maps.
+    angle=rng.random()*math.tau
+    x,y=cx+round(7*cos(angle)),cy+round(7*sin(angle))
+    for i in range(5,8):
+        px,py=cx+round(i*cos(angle)),cy+round(i*sin(angle))
+        m['tiles'][py][px]=0
+        m['tiles'][py][px-1 if px<=cx else px+1]=3
     W.refresh_forage(w)
+
 
 def traits(w,p):
     if 'gifts' in p:return
@@ -51,7 +93,7 @@ def setup(w,b=None):
         import wild
         for j in range(len(people),n+groups*4):
             g=0 if j<n else 1+(j-n)//4
-            x,y=W.nearest_walkable(w,21+g*4,12+g*3)
+            x,y=W.nearest_walkable(w,21+g*4,12+g*3) or W.CAMP
             name=wild.name(w,r,{q['name'] for q in people})
             p=W._base_person('p'+str(j+1),name,'mf'[j%2],-60*r.randint(18,27),r.randint(70,84),'好奇','生于河湾','采集者',x,y)
             p.update(clan=g,family=p['id'])

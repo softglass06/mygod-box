@@ -55,9 +55,10 @@ class Beastfolk(unittest.TestCase):
         a['mind']['traits']=[0,0,2]
         B.contact(w,c,a,p,75)
         self.assertEqual(w['stockpile'],4)
+        before=w['speed']
         self.turn(90,[p])
         self.assertEqual(c['war'],90)
-        self.assertEqual(w['speed'],0)
+        self.assertEqual(w['speed'],before)
         for q in self.kin:q.update(x=p['x'],y=p['y'])
         self.turn(105,[p])
         self.assertEqual(w['stockpile'],0)

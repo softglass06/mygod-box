@@ -336,6 +336,11 @@ class CoreTest(unittest.TestCase):
         mountains = sum(row.count(world.TILE['mountain']) for row in s['map']['tiles'])
         self.assertGreaterEqual(mountains, 5)
         # 手势指定位置：引水成湖
+        # Random terrain can already contain a lake here. Use a dry test patch.
+        for y in range(17,20):
+            for x in range(29,32):
+                self.g.world['map']['tiles'][y][x]=0
+        s=self.g.state()
         before_water = sum(row.count(world.TILE['water']) for row in s['map']['tiles'])
         r = self.g.submit_intent({'intent': {'action': 'terraform', 'shape': '引水成湖', 'tile': [30, 18]}})
         self.assertEqual(r['status'], 'preview')
@@ -344,6 +349,8 @@ class CoreTest(unittest.TestCase):
         self.assertEqual(after_water, before_water + 9)
         self.assertEqual(s['map']['tiles'][18][30], world.TILE['water'])
         # 育林
+        self.g.world['map']['tiles'][8][32]=0
+        s=self.g.state()
         before_tree = sum(row.count(world.TILE['tree']) for row in s['map']['tiles'])
         r = self.g.submit_intent({'intent': {'action': 'terraform', 'shape': '育林', 'tile': [32, 8]}})
         s = self.g.confirm({'token': r['token']})

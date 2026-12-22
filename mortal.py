@@ -17,13 +17,6 @@ def begin(w,b):
             W.add_notice(w,'faith',scribe['name']+'《河湾旧祷》：初年雨坏仓廪，乃上天教人分粮。')
         w['speed']=0
         W.add_notice(w,'world','河湾已有四年往事。今日，外神初至。')
-    elif b.get('land') in ('forest','lake'):
-        for y in range(W.H):
-            for x in range(W.W):
-                if (x-32)**2+(y-11)**2<25:
-                    W._tiles(w)[y][x]=3 if b['land']=='forest' else 1
-        W.refresh_forage(w)
-
 def decide(w,d,rnd):
     for p in W.alive_people(w):
         c=p.get('choice')
@@ -167,12 +160,71 @@ def walk(w,p,x,y):
     while prev[t] and prev[t]!=start: t=prev[t]
     p['x'],p['y']=t
 
+# Each visitor keeps their own clues. The answer stays on the server.
+MYSTERIES = (
+    ('守护', '我常往林子边上绕，怕有人跟着。', '小家伙还不会自己找食，叫起来可响了。','我在林边照顾一只失去母亲的幼兽。'),
+    ('远行', '我总在打听，过了山的人是怎么回来的。','鞋底缝了两层，干粮也装好了。','我想一个人走出河湾，看看山那头的世界。'),
+    ('思念', '每次见到营火，我就想起一个人。','有些话，我在心里写了好几遍，始终没能送出去。','我一直惦记着一个故人，想再见对方一面。'),
+    ('悔意', '别人说起仓里的粮，我就不敢接话。','那夜我听见了响动，却没去看粮袋。','我怕自己那晚的疏忽害大家挨饿，一直不敢提。'),
+)
+GUESSES=['你在保护谁？','你打算离开这里？','你很想念一个人？','你在为过去的事自责？']
+
+
+def conversation(w,p,q,history,choice):
+    import random
+    clue=q.setdefault('inquiries',{}).setdefault(p['id'],dict(stage=0))
+    rng=random.Random(str(w['seed'])+':'+q['id'])
+    index=rng.randrange(len(MYSTERIES))
+    _,first,second,answer=MYSTERIES[index]
+    if q.get('secret'):
+        answer=q['secret']
+        first='这事我没跟几个人提过。'
+        second='你肯听，也肯替我守口如瓶吗？'
+    stage=clue['stage']
+    options={'life':'今天过得怎样？','past':'你还记得从前的事吗？','family':'说说你的家人吧。'}
+    if stage==0:options['hint']='你看起来有心事。'
+    elif stage==1:options['detail']='刚才的话，能再说一点吗？'
+    elif stage==2:
+        if q.get('secret'):options['promise']='我会替你保密。'
+        else:options.update({str(i):v for i,v in enumerate(GUESSES) if i not in clue.get('tried',[])})
+    else:options['recall']='上次你告诉我的那件事……'
+    if not choice:
+        return dict(history=history[-30:],options=options,clues=clue.get('notes',[]))
+    if choice not in options:raise Reject('话题已改变，请重新交谈。')
+    if choice=='life':
+        lines=['今天没什么大事。你呢？','你来得正好，我想找人说说话。','忙了大半天，正想歇会儿。']
+        if q['hunger']>=40:reply='肚子空得慌。你知道哪儿还有吃的吗？'
+        elif W.is_sick(w,q):reply='身上发冷，今天实在走不动。'
+        else:reply=q.get('plan') or lines[len(history)%len(lines)]
+    elif choice=='past':
+        past=[m['text'] for m in q['memory'] if '对我说' not in m['text']]
+        reply=past[-1-len(history)%len(past)] if past else q['traits']['desc']
+    elif choice=='family':
+        reply=souls.family(w,q) or '家里的事，让我慢慢想想。'
+    elif choice in ('hint','detail'):
+        reply=first if stage==0 else second
+        clue['stage']+=1
+        clue.setdefault('notes',[]).append(reply)
+    elif choice=='recall':reply=answer
+    elif choice in ('promise',str(index)):
+        reply='你愿意听，我就直说了。'+answer
+        clue['stage']=3
+        clue['notes'].append(answer)
+        W.add_memory(q,w['day'],'我把心事告诉了'+p['name']+'。')
+    else:
+        clue.setdefault('tried',[]).append(int(choice))
+        reply='你猜偏了。再想想我刚才说的后半句。'
+    return options[choice],reply
+
+
 def talk(game,w,p,b):
     q=living(w,b.get('id'))
     if distance(p,q)>3 or (p==q and not w['visit']['aware']): raise Reject('请走近一些再交谈。')
     text=str(b.get('text','')).strip()[:200]
     history=q.setdefault('talks',{}).setdefault(p['id'],[])
-    if not text: return {'history':history[-30:]}
+    choice=b.get('choice')
+    if choice:text,chosen=conversation(w,p,q,history,str(choice))
+    elif not text:return conversation(w,p,q,history,None)
     w['speed']=0
     p['lastTalk']=q['id']
     known=q.setdefault('suspect',{})
@@ -185,13 +237,13 @@ def talk(game,w,p,b):
     if score>=2 and p!=q and p['id'] not in q.setdefault('detected',[]):
         q['detected'].append(p['id'])
         W.add_memory(q,w['day'],p['name']+'知道得太多。莫非真是神明？')
-    reply=souls.reply(w,q,text)
+    reply=chosen if choice else souls.reply(w,q,text)
     past=[x['text'] for x in q.get('journal',[]) if '对我说' not in x['text']]
     generated=False
     if not reply and game.ai.configured() and (q['watched'] or p==q):
         generated=True
         obj=game.ai.chat_json('你是架空河湾里的凡人，用第一人称简短回应。只知道自己的记忆，不能读心；可以犹豫、隐瞒或拒绝。不要把传闻当事实。仅返回 JSON 对象，reply 为台词。',
-            {'家庭':souls.family(w,q),'感受':q.get('impression'),'秘密':q.get('secret'),'打算':q.get('plan'),'姓名':q['name'],'职业':q['job'],'性格':q['traits'],'往事':past[:2]+past[-6:],'重要决定':q.get('decision'),'记忆':q['memory'][-8:],
+            {'家庭':souls.family(w,q),'感受':q.get('impression'),'秘密':q.get('secret') if q.get('inquiries',{}).get(p['id'],{}).get('stage')==3 else None,'打算':q.get('plan'),'姓名':q['name'],'职业':q['job'],'性格':q['traits'],'往事':past[:2]+past[-6:],'重要决定':q.get('decision'),'记忆':q['memory'][-8:],
              '伴侣':W.partner_name(w,q),'来者':p['name'] if p!=q else '心中的神明',
              '怀疑来者是神':score>=2,'之前':history[-6:],'对方说':text},max_tokens=230,timeout=14)
         if isinstance(obj,dict) and isinstance(obj.get('reply'),str): reply=obj['reply'].strip()[:360]
@@ -213,7 +265,7 @@ def talk(game,w,p,b):
     history.append(dict(day=w['day'],ask=text,reply=reply,source=source))
     W.add_memory(q,w['day'],p['name']+'对我说：'+text)
     if p!=q: W.add_memory(p,w['day'],q['name']+'对我说：'+reply)
-    return {'history':history[-30:]}
+    return conversation(w,p,q,history,None)
 
 def handle(game,action,b):
     w=game._require()

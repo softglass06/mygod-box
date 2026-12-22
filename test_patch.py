@@ -32,6 +32,7 @@ class Patch(unittest.TestCase):
         self.assertEqual(a['element'],'雷')
 
     def test_pack(self):
+        self.w['speed']=10
         for i in (1,2):
             a=self.beast('水'+str(i))
             self.z['animals'].remove(a)
@@ -39,7 +40,8 @@ class Patch(unittest.TestCase):
             wild.transfer(self.w,a['id'],self.a)
         leader=next(q for q in self.z['animals'] if q.get('vengeance'))
         self.assertEqual(leader['strength'],4)
-        self.assertEqual(self.w['speed'],0)
+        self.assertEqual(self.w['speed'],10)
+        self.assertTrue(self.w['letters'][-1]['urgent'])
         self.assertEqual(len(self.z['spirits']),60)
         self.assertTrue(all(q in {a['id'] for a in self.z['animals']}|{'p1'} for q in self.z['spirits'].values()))
 

@@ -40,7 +40,8 @@ class Ecology(unittest.TestCase):
         W.upgrade(self.w)
         self.assertTrue(any(x['id']==e['id'] for x in self.w['archive']))
         souls.spotlight(self.w,self.a,'围攻','群兽来袭')
-        self.assertEqual(self.w['speed'],0)
+        self.assertEqual(self.w['speed'],3)
+        self.assertTrue(self.w['letters'][-1]['urgent'])
 
     def test_distribution(self):
         for width in [80,160,320,640]:

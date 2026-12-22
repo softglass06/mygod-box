@@ -58,7 +58,9 @@ class Elements(unittest.TestCase):
                 g.world=self.w
                 self.w['speed']=0
                 self.give(1,self.a)
-                g.handle('story',dict(op='away',years=10))
+                with g.lock:
+                    g.handle('story',dict(op='away',years=10))
+                    while g.journey:g._journey_step()
                 expected=self.z['spirits'].copy()
             finally:g.close()
             g=Game(tmp)
