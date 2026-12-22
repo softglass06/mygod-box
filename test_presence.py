@@ -1,6 +1,6 @@
 import tempfile
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import world
 from ai import AI
@@ -95,3 +95,43 @@ class Presence(unittest.TestCase):
         self.assertNotIn(self.q['secret'],str(self.g.ai.chat_json.call_args))
         self.assertIn('本地',self.ask(self.q,'life')['history'][-1]['source'])
         self.assertNotIn('mock-local-only',str(self.g.state()))
+
+    def test_cross_water_then_leave(self):
+        x,y=self.x,self.y
+        for i,kind in enumerate((3,9,1),1):
+            self.w['map']['tiles'][y][x+i]=kind
+        a=next(i for i in self.w['wild']['animals'] if i.get('species'))
+        a.update(x=x+3,y=y)
+        self.assertIn('years',self.ask(a)['options'])
+        self.assertNotIn('welcome',self.ask(a,'habitat')['options'])
+        self.assertIn('welcome',self.ask(a,'respect')['options'])
+        for i in range(3):
+            self.call('walk',dict(x=x+3,y=y))
+        self.assertEqual(self.p['x'],x+3)
+        with self.assertRaises(Reject):self.call('walk',dict(x=-1,y=y))
+        self.call('leave',dict(fate='independent'))
+        self.assertTrue(world.walkable(self.w,self.p['x'],self.p['y']))
+
+    def test_attitude(self):
+        self.assertIn('apology',self.ask(self.q,'doubt')['options'])
+        with self.assertRaises(Reject):self.ask(self.q,'hint')
+        self.assertIn('hint',self.ask(self.q,'apology')['options'])
+        self.ask(self.q,'listen')
+        self.assertIn('放松',self.ask(self.q,'hint')['stance'])
+
+    @patch('urllib.request.build_opener')
+    def test_dialogue_format(self,opener):
+        import json
+        ai=self.g.ai
+        ai.enabled=True
+        ai.key='mock'
+        response=opener.return_value.open.return_value.__enter__.return_value
+        def feed(content,stop='stop'):
+            response.read.return_value=json.dumps(dict(choices=[dict(message=dict(content=content),finish_reason=stop)])).encode()
+        feed('树下有只鹿。')
+        self.assertEqual(self.ask(self.q,'life')['history'][-1]['reply'],'树下有只鹿。')
+        self.assertIsNone(ai.chat_json('strict',''))
+        feed('{"reply":"你是谁？"}')
+        self.assertEqual(self.ask(self.q,'life')['history'][-1]['reply'],'你是谁？')
+        feed('未完','length')
+        self.assertIn('截断',self.ask(self.q,'life')['history'][-1]['source'])

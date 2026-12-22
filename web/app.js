@@ -413,7 +413,7 @@ function updateHint() {
   if (!el || !S || !S.started) return;
   if(S.journey){el.textContent='跨年中 · 已过 '+(S.day-S.journey.begin)+' / '+(S.journey.end-S.journey.begin)+' 日 · 点击返回可提前结束';return}
   if(S.visit?.bound){el.textContent='受困 · 找设伏者交涉，或让时间流逝两日后移动脱身';return}
-  if(S.visit){el.textContent=(S.visit.wounds?'受伤 · ':'')+'WASD / 方向键移动 · 点击地面行走 · 点附近的人交谈 · '+(S.speed?('每 '+(120/S.speed)+' 秒过一天'):'时间已暂停，点倍率继续')+'';return;}
+  if(S.visit){el.textContent=(S.visit.wounds?'受伤 · ':'')+(S.visit.kind==='host'?'附身':'化身 · 可穿山渡水')+' · WASD 或点击行走 · E 交谈 · '+(S.speed?('每 '+(120/S.speed)+' 秒过一天'):'时间已暂停，点倍率继续')+'';return;}
   if (twistPick) {
     const p = S.people.find(x => x.id === twistPick.source);
     el.textContent = `为${p ? p.name : 'TA'}选择情感对象 · 点地图上的小人，或右侧关系列表 · Esc 取消`;
@@ -1308,7 +1308,7 @@ function baseGrass(g, ox, oy, h) {
 }
 function drawTile(g, x, y, type, now) {
   const ox = x * T, oy = y * T, h = hash2(x, y);
-  if(type===-1){g.fillStyle='#101c25';g.fillRect(ox,oy,T,T);return}
+  if(type===-1){g.fillStyle='#09131c';g.fillRect(ox,oy,T,T);return}
   if(type===11 || type===12 || type===13){
     const ice=type===11,sand=type===12;
     const rect=(x,y,w,h,c)=>{g.fillStyle=c;g.fillRect(ox+x,oy+y,w,h)};
@@ -1800,6 +1800,28 @@ function drawWorld(now) {
 }
 function finishLight(g,now){
   if (S.weather && S.day < S.weather.rain_until) drawRain(g, now);
+  if(S.visit){
+    const p=selfPerson(),unit=T*cam.z;
+    const x=((p.x+.5)*T-cam.x)*cam.z,y=((p.y+.5)*T-cam.y)*cam.z;
+    const mist=g.createRadialGradient(x,y,unit*3.7,x,y,unit*7.25);
+    mist.addColorStop(0,'rgba(9,19,28,0)');
+    mist.addColorStop(.48,'rgba(9,19,28,.17)');
+    mist.addColorStop(.82,'rgba(9,19,28,.82)');
+    mist.addColorStop(1,'#09131c');
+    if(S.visit.kind==='host'){
+      // Feather the shadows on the visible side of walls.
+      const mask=document.createElement('canvas');
+      mask.width=mask.height=17;
+      const m=mask.getContext('2d');
+      m.fillStyle='#09131c';
+      for(let i=-8;i<=8;i++)for(let j=-8;j<=8;j++){
+        if(S.map.tiles[Math.round(p.y)+j]?.[Math.round(p.x)+i]===-1)m.fillRect(i+8,j+8,1,1)
+      }
+      g.save();g.imageSmoothingEnabled=true;
+      g.drawImage(mask,x-8.5*unit,y-8.5*unit,17*unit,17*unit);g.restore()
+    }
+    g.fillStyle=mist;g.fillRect(0,0,CW,CH);
+  }
   // 轻微的夜色暗角
   const vg = g.createRadialGradient(CW / 2, CH / 2, CH * 0.42, CW / 2, CH / 2, CW * 0.72);
   vg.addColorStop(0, 'rgba(0,0,0,0)');
@@ -2027,36 +2049,71 @@ async function meet(p){
   if(!p)return toast('对方已经走远。');
   if(dist(p,selfPerson())>3)return toast('请走到对方三格以内。');
   pauseWorld();
-  panel(p.name,'<div id="lines">正在聆听…</div><form id="chatForm"><input maxlength="200" autocomplete="off" placeholder="你还记得从前的事吗？"><button class="primary-btn">说话</button></form>',
+  panel(p.name,'<div id="lines">正在聆听…</div><form id="chatForm"><input maxlength="200" autocomplete="off" placeholder="也可以自己说一句…"><button class="primary-btn">说话</button></form>',
     (p.id===S.visit.id?'意识深处':p.job)+' · 时间已暂停 · '+(S.ai.enabled?'AI 对话，故障时本地回应':'本地回应 · 可问爱、往事、神明'));
   const form=$('#chatForm'), inp=form.querySelector('input'), btn=form.querySelector('button');
   const topics=document.createElement('div');
   topics.className='talk-topics';
   form.before(topics);
+  const groups=[
+    ['聊聊近况',['introduce','life','past','family']],
+    [(p.species?'栖地与族群':'探问心事'),['habitat','kin','welcome','hint','detail','promise','0','1','2','3','recall','expose']],
+    ['打听见闻',['news','report','verify','years']],
+    ['试探身份',['probe','reveal','deny','admit']]
+  ];
+  function showChoices(r,last,section=null){
+    topics.replaceChildren();
+    const o=r.options;
+    function button(label,action,tag,id){
+      const el=document.createElement('button');
+      el.className='mini-btn';el.textContent=label;el.dataset[tag]=id;
+      el.onclick=()=>{if(!btn.disabled)action()};
+      topics.append(el);
+    }
+    const available=keys=>keys.filter(k=>Object.hasOwn(o,k));
+    const urgent=available(['free','calm','apology','press']);
+    const mystery=available(groups[1][1]);
+    let next=[];
+    if(urgent.length)next=urgent;
+    else if(section!==null)next=available(groups[section][1]);
+    else if(last==='habitat'||last==='kin')next=available([last==='kin'?'habitat':'kin','respect','doubt']);
+    else if(last==='respect')next=available(['welcome','years','news']);
+    else if(last==='hint')next=available(['detail','listen','doubt']);
+    else if(last==='detail'||/^[0-3]$/.test(last))next=mystery;
+    else if(last==='introduce')next=available(['life','habitat','years','hint','news']);
+    else if(['probe','reveal','years'].includes(last))next=available(['deny','admit','reveal','doubt']);
+    else if(['life','family','past','news','report','verify','recall','promise'].includes(last))
+      next=available(['listen','doubt','report','verify','expose']).slice(0,4);
+    else if(last==='listen')next=available(['detail','hint','family','years','news']).slice(0,3);
+
+    const status=document.createElement('div');
+    status.className='talk-trail';
+    status.textContent=[section!==null?groups[section][0]:next.length?'接下来怎么说':'选择话题',r.stance].filter(Boolean).join(' · ');
+    topics.append(status);
+    if(next.length&&!urgent.length)button('↩ 换个话题',()=>showChoices(r,null),'back','topics');
+    if(!next.length){
+      groups.forEach(([label,keys],i)=>{
+        if(available(keys).length)button(label+'　›',()=>showChoices(r,null,i),'topic',i)
+      });
+    }else{
+      for(const key of next)button(o[key],()=>send('',key),'choice',key);
+    }
+    if(r.clues?.length&&(section===1||next.some(k=>mystery.includes(k)))){
+      const note=document.createElement('div');
+      note.className='talk-notes';note.textContent='线索 · '+r.clues.join('　');topics.append(note)
+    }
+  }
   async function send(text,choice){
-    btn.disabled=true;btn.textContent='聆听…';
+    topics.setAttribute('inert','');btn.disabled=true;btn.textContent='聆听…';
     try{
       const r=await post('talk',{id:p.id,text,choice});
       if(r.ended){closeModal();await poll();toast('这具身体已经死去，你回到了天上。');return}
       if(!form.isConnected)return;
       const log=$('#lines');
       log.innerHTML=r.history.map(h=>'<div class="mine">'+esc(h.ask)+'</div><div class="them">'+esc(h.reply)+'<small>第 '+h.day+' 日 · '+esc(h.source)+'</small></div>'+(h.event?'<div class="talk-notes">'+esc(h.event)+'</div>':'')).join('')||'<p>你们还没有说过话。</p>';
-      topics.replaceChildren();
-      if(r.clues?.length){
-        const note=document.createElement('div');
-        note.className='talk-notes';
-        note.textContent='线索 · '+r.clues.join('　');
-        topics.append(note)
-      }
-      for(const [key,label] of Object.entries(r.options||{})){
-        const option=document.createElement('button');
-        option.className='mini-btn';
-        option.dataset.choice=key;option.textContent=label;
-        option.onclick=()=>{if(!btn.disabled)send('',key)};
-        topics.append(option)
-      }
-      log.scrollTop=log.scrollHeight;inp.value='';inp.focus();
-    }catch{}finally{btn.disabled=false;btn.textContent='说话';}
+      showChoices(r,choice);
+      log.scrollTop=log.scrollHeight;inp.value='';
+    }catch{}finally{btn.disabled=false;btn.textContent='说话';topics.removeAttribute('inert');}
   }
   form.onsubmit=e=>{e.preventDefault();if(inp.value.trim()&&!btn.disabled)send(inp.value);};
   send('');

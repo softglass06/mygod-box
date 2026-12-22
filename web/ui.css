@@ -473,3 +473,12 @@ textarea.text-input{resize:vertical;min-height:74px;line-height:1.6}
 .talk-topics .mini-btn{margin:0;padding:6px 10px}
 .talk-topics [data-choice=hint],.talk-topics [data-choice=detail]{color:var(--gold)}
 .talk-notes{width:100%;border-left:2px solid #cfac69;color:#decda9;padding:4px 10px;line-height:1.6;font-size:13px}
+
+.talk-topics{display:grid;grid-template-columns:1fr 1fr;align-items:stretch;gap:8px}
+.talk-topics .mini-btn{align-self:stretch;text-align:left;padding:9px 13px;font-size:14px;line-height:1.45}
+.talk-topics .talk-notes,.talk-trail{grid-column:1/-1}
+.talk-trail{color:#b8c7cf;font-size:13px;line-height:24px}
+.talk-topics [data-back]{grid-row:1;grid-column:2;justify-self:end;padding:0 5px;background:none;border:none;font-size:12px}
+.talk-topics:has([data-back]) .talk-trail{grid-column:1;grid-row:1}
+.talk-topics[inert]{opacity:.55}
+#lines{height:min(31vh,286px);scrollbar-width:thin;scrollbar-color:#5c656b transparent}

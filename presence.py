@@ -10,10 +10,17 @@ def distance(a,b):
     return max(abs(a['x']-b['x']),abs(a['y']-b['y']))
 
 
+def spirit(w,p):
+    v=w.get('visit') or {}
+    return v.get('id')==p['id'] and v.get('kind') in ('new','wake')
+
+
 def visible(w,p,x,y):
+    if not (0<=x<w['map']['w'] and 0<=y<w['map']['h']):return False
     dx,dy=x-p['x'],y-p['y']
     steps=round(max(abs(dx),abs(dy)))
     if dx*dx+dy*dy>64:return False
+    if spirit(w,p):return True
     for i in range(1,steps):
         if W.tile_at(w,round(p['x']+dx*i/steps),round(p['y']+dy*i/steps)) in (3,6,9):
             return False
@@ -72,9 +79,17 @@ def view(w,s):
 
 def options(w,p,q):
     choices={'introduce':'我该怎么称呼你？','news':'你亲眼见过什么？','probe':'你似乎在试探我。','reveal':'我曾借别人的眼睛来看你。'}
+    bond=q.get('rapport',{}).get(p['id'],0)
+    if bond<0:
+        choices['apology']='是我问得太急了。愿意重新认识一下吗？'
+    else:
+        choices.update(listen='你慢慢讲，我听着。',doubt='你说得这么含糊，是在骗我吗？')
     if q.get('testimony'):choices['report']='你当时站在哪里？还看见了谁？'
     if p.get('heard'):choices['verify']='有人提起那件事，你能作证吗？'
-    if q.get('species'):choices['years']='你还记得以前的旅人吗？'
+    if q.get('species'):
+        choices.update(years='你还记得以前的旅人吗？',habitat='你喜欢在什么地方落脚？',
+                       kin='你和同族一起生活吗？',respect='我不会打扰你的族人。')
+        if bond>0:choices['welcome']='我能再来拜访你们吗？'
     if q.get('inquiries',{}).get(p['id'],{}).get('stage')==3:
         choices['expose']='我要把你的秘密告诉所有人。'
     if q.get('suspect',{}).get(p['id'],0)>=2:
@@ -94,6 +109,22 @@ def witness(w,p,q,text):
 
 
 def answer(w,p,q,key,prior):
+    if key=='habitat':
+        home={'水':'东海的岛岸，潮水能漫过脚背','火':'西漠的沙丘，入夜也还留着暖意',
+              '风':'北原的旷野，风从冰面上一路吹来','土':'南疆的山林，树根紧紧缠着岩壁',
+              '雷':'中州的平野，抬眼就看得见远处的雷云'}
+        return '我偏爱'+home.get(q.get('element'),'林子边的草地')+'。你是来找谁的？'
+    if key=='kin':
+        clan=w['wild'].get('clans',{}).get(q.get('pack'),{})
+        if clan.get('name'):return '我属于'+clan['name']+'。你打听我的族人做什么？'
+        return '我们还没有部族的名号。你打听这些做什么？'
+    if key=='respect':return '那就别追着我们跑。想见我，在这里喊我一声就好。'
+    if key=='welcome':return '我认得你了。再来时，先找我，别惊动其他生灵。'
+    if key=='apology':return '那就从头说吧。这回，别替我下结论。'
+    if key=='doubt':return '你已经认定我在说谎了，又何必来问？'
+    if key=='listen':
+        if q.get('species'):return '你倒是肯等。那些匆匆而来的过客，总是问完就走。'
+        return '谢谢你肯听。有些话，我一直不知道能跟谁说。'
     if key=='introduce':
         met=p.setdefault('met',[])
         if q['id'] not in met:met.append(q['id'])
@@ -146,13 +177,15 @@ def react(w,p,q,text,key,score,prior,exposed):
     fury=anger.get(pid,0)
     threat=bool(re.search('杀了你|揭发|灭口|告诉所有人|动手|毁掉',text))
     if re.search('不要|不能|不会|不想|谁要|别动手|不动手|不杀|不打算',text):threat=False
-    if key in ('free','calm') or re.search('放我走|我会保密|对不起|别动手|不要动手',text):
+    if key in ('free','calm','apology') or re.search('放我走|我会保密|对不起|别动手|不要动手',text):
         anger[pid]=0
         q.get('plots',{}).pop(pid,None)
         if visit.get('bound')==q['id']:
             visit.pop('bound')
             return '松绑','束缚松开了，你可以离开。'
         return '缓和','对方退了一步。'
+    if exposed and not threat and q.get('rapport',{}).get(pid,0)>0:
+        return '倾诉','对方长舒了一口气，等着你的回答。'
     if threat or key=='press' or (exposed and temperament in ('好斗','多疑')):
         fury+=2 if threat or key=='press' or (temperament=='好斗' and not key) else 1
         anger[pid]=fury
@@ -209,3 +242,23 @@ def record(w,p,q,kind):
             fragment=subject+{'袭击':'先动了手','跪拜':'朝人跪了下去','设伏':'曾在附近埋伏'}[kind]
         line='第%d日，我在（%d，%d）。我看见%s。'%(w['day'],other['x'],other['y'],fragment)
         other['testimony']=(other.get('testimony',[])+[dict(id=uid,line=line)])[-8:]
+
+
+def stance(q,p):
+    value=q.get('rapport',{}).get(p['id'],0)
+    if q.get('anger',{}).get(p['id']):return '对方仍在戒备'
+    if value<0:return '对方避开了你的目光'
+    if value>0:return '对方放松了些'
+    return ''
+
+
+def respond(q,p,choice,text):
+    if q is p:return
+    scores=q.setdefault('rapport',{})
+    pid=p['id']
+    if choice in ('doubt','expose','press') or (not choice and re.search('撒谎|骗我|胡说',text)):
+        scores[pid]=-1
+    elif choice in ('apology','calm','free') or (not choice and '对不起' in text):
+        scores[pid]=0
+    elif choice in ('listen','promise','respect') or (not choice and '慢慢说' in text):
+        scores[pid]=1

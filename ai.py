@@ -147,7 +147,7 @@ class AI:
             return b + '/chat/completions'
         return b + '/chat/completions'
 
-    def chat_json(self, system, payload, max_tokens=600, timeout=28):
+    def chat_json(self, system, payload, max_tokens=600, timeout=28, *, dialogue=False):
         if not self.configured():
             return None
         try:
@@ -173,6 +173,21 @@ class AI:
             self.calls += 1
             self.last_error=''
             msg = raw['choices'][0]['message']['content']
+            if dialogue:
+                # A line of speech never grants permission to perform an action.
+                if raw['choices'][0].get('finish_reason')=='length':
+                    self.last_error='台词被截断'
+                    return None
+                text=(msg or '').strip()
+                wrapped=_parse_json(text)
+                if wrapped is not None:
+                    text=wrapped.get('reply')
+                elif text.startswith(('{','[','```','<think>')):
+                    text=None
+                if isinstance(text,str) and text.strip():
+                    return {'reply':text.strip()}
+                self.last_error='模型未返回可用台词'
+                return None
             obj = _parse_json(msg)
             if obj is None:
                 self.last_error = '回复被截断，请检查模型输出限制。' if raw['choices'][0].get('finish_reason')=='length' else '模型没有返回 JSON。'

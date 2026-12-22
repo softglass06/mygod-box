@@ -1,6 +1,6 @@
 from check_ui import LocalServer, Thread, sync_playwright, tempfile
 
-def run(page,url):
+def run(page,url,server=None):
     errors=[]
     page.on('pageerror',lambda e:errors.append(str(e)))
     page.set_default_timeout(3000)
@@ -19,17 +19,38 @@ def run(page,url):
         assert -1 in visit['map']['tiles'][0]
         assert all('memory' not in p for p in visit['people'])
         click('meet')
+        page.locator('[data-topic="0"]').click()
         page.locator('[data-choice=introduce]').click()
         page.wait_for_selector('#lines .them')
+        for key in ['life','doubt','apology']:
+            page.locator('[data-choice='+key+']').click()
+        page.locator('[data-topic="1"]').click()
         for key in ['hint','detail']:
             page.locator('[data-choice='+key+']').click()
         page.wait_for_selector('[data-choice="0"]')
         for i in range(4):
             page.locator('[data-choice="'+str(i)+'"]').click()
             page.wait_for_selector('[data-choice="'+str(i)+'"]',state='detached')
+            if page.locator('[data-choice=calm]').count():
+                page.locator('[data-choice=calm]').click()
+                page.locator('[data-topic="1"]').click()
             if page.locator('[data-choice=recall]').count():break
         page.wait_for_selector('[data-choice=recall]')
         page.keyboard.press('Escape')
+        if server:
+            with server.game.lock:
+                w=server.game.world
+                a=next(i for i in w['wild']['animals'] if i.get('species'))
+                a['x'],a['y']=w['map']['camp']
+                server.game.rev+=1
+            page.evaluate('async()=>applyState(await (await fetch("/api/state")).json())')
+            click('near')
+            page.locator('[data-act=meet][data-id="'+a['id']+'"]').click()
+            page.locator('[data-topic="1"]').click()
+            for key in ['habitat','kin','respect','welcome']:
+                page.locator('[data-choice='+key+']').click()
+            page.wait_for_selector('[data-topic="0"]')
+            page.keyboard.press('Escape')
         click('depart')
         page.locator('[data-act=fate][data-id=sleep]').click()
         page.wait_for_selector('[data-act=skip]')
@@ -64,7 +85,7 @@ if __name__=='__main__':
         browser=pw.chromium.launch(channel='msedge',headless=True)
         srv=LocalServer(0,tmp)
         Thread(target=srv.serve_forever,daemon=True).start()
-        try:run(browser.new_page(),'http://'+srv.addr)
+        try:run(browser.new_page(),'http://'+srv.addr,srv)
         finally:
             srv.shutdown()
             srv.server_close()

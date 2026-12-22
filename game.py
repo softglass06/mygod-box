@@ -283,9 +283,9 @@ class Game:
             return mortal.express(self,data,draft) if draft else data
         if action=='probe':
             if not self.ai.configured(): raise Reject('请填写密钥并启用 AI。')
-            result=self.ai.chat_json('仅返回 JSON 对象 {"ok":true}',{'ping':1},max_tokens=128,timeout=15)
-            ok=isinstance(result,dict) and result.get('ok') is True
-            return {'ok':ok,'message':'连接成功，模型已返回有效 JSON。' if ok else self.ai.last_error or '接口已响应，但测试格式不正确。','ai':self.ai.status()}
+            result=self.ai.chat_json('你是村里人，只说一句简短的问候。','你好',max_tokens=128,timeout=20,dialogue=True)
+            ok=isinstance(result,dict) and bool(result.get('reply'))
+            return {'ok':ok,'message':'连接成功，模型已返回对话台词。' if ok else self.ai.last_error or '接口已响应，但测试格式不正确。','ai':self.ai.status()}
         with self.lock:
             if self.world and self.world.get('visit') and action not in ('archive','journal','walk','leave','speed','config','reset'):
                 if not (action=='story' and body.get('op')=='rescue'):raise Reject('请先返回俯瞰。')
