@@ -410,6 +410,66 @@ class TestLovePrayer(OathBase):
             g.handle('prayer', {'op': 'options', 'id': 1})
 
 
+class TestAftermath(OathBase):
+    def test_grant_force_aftermath_chain(self):
+        g, w = self.start()
+        to_day9(w)
+        pr = love_prayer(w)
+        self.respond(pr, 'grant_force')
+        self.assertTrue(w['oath']['aftermath'], '回应后应排入余波')
+        for _ in range(3):
+            world.advance_day(w)
+        self.assertEqual(w['day'], 12)
+        ye, jiang = world.by_id(w, 'p2'), world.by_id(w, 'p1')
+        self.assertTrue(any('总跟在闻舟身后' in o['text'] for o in ye['observations']), ye['observations'])
+        for _ in range(8):
+            world.advance_day(w)
+        self.assertEqual(w['day'], 20)
+        self.assertTrue(any('独自坐在河边' in o['text'] for o in jiang['observations']), jiang['observations'])
+        self.assertTrue(any(e['kind'] == 'aftermath' and '形影不离' in e['text'] for e in w['world_events']))
+        self.assertGreaterEqual(jiang['god']['resentment'], 28.0)
+        for _ in range(3):
+            world.advance_day(w)
+        self.assertEqual(w['day'], 23)
+        follow = [x for x in w['prayers'] if x.get('aftermath')]
+        self.assertTrue(follow, '余波应引出闻舟的追问祈愿')
+        self.assertEqual((follow[0]['pid'], follow[0]['kind']), ('p3', 'love'))
+        self.assertIn('真心', follow[0]['text'])
+        self.assertTrue(follow[0]['spotlight'])
+        self.assertIn(follow[0]['id'], [e['id'] for e in g.state()['prayers']])
+
+    def test_refuse_aftermath_observations(self):
+        g, w = self.start()
+        to_day9(w)
+        pr = love_prayer(w)
+        self.respond(pr, 'refuse')
+        for _ in range(4):
+            world.advance_day(w)
+        wen = world.by_id(w, 'p3')
+        self.assertTrue(any('跪了很久才起身' in o['text'] for o in wen['observations']), wen['observations'])
+        for _ in range(7):
+            world.advance_day(w)
+        self.assertTrue(any('绕开了祭坛' in o['text'] for o in wen['observations']), wen['observations'])
+
+    def test_expire_schedules_aftermath(self):
+        g, w = self.start()
+        to_day9(w)
+        for _ in range(17):
+            world.advance_day(w)
+        wen = world.by_id(w, 'p3')
+        self.assertTrue(any('没有再跪下' in o['text'] for o in wen['observations']), wen['observations'])
+
+    def test_aftermath_skips_dead_person(self):
+        g, w = self.start()
+        to_day9(w)
+        pr = love_prayer(w)
+        self.respond(pr, 'grant_force')
+        world.kill(w, world.by_id(w, 'p2'), w['day'], '意外', random.Random(1))
+        for _ in range(20):
+            world.advance_day(w)
+        self.assertFalse(any('总跟在闻舟身后' in o['text'] for o in world.by_id(w, 'p2').get('observations', [])))
+
+
 class TestOtherPrayers(OathBase):
     def _start_sick(self, pid='p1'):
         g, w = self.start()

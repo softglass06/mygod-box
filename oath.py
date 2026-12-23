@@ -23,6 +23,7 @@ OBSERVATION_LIMIT = 30
 LEDGER_LIMIT = 2000
 WORLD_EVENT_LIMIT = 500
 DIVINE_MEMORY_LIMIT = 60
+AFTERMATH_LIMIT = 80
 PROTECT_COSTS = [0, 30, 90, 270, 810]
 REFORGE_FAITH = 200
 REFORGE_DAYS = 120
@@ -73,7 +74,8 @@ def default_oath():
             'faith_breakdown': {}, 'avatar_cooldown': 0,
             'delayed': [], 'delayed_plague': [], 'ai_tasks': [],
             'pending_descent': None, 'away': False, 'absence': None,
-            'absence_deaths': [], 'holder_uses': [], 'revealed_news': []}
+            'absence_deaths': [], 'holder_uses': [], 'revealed_news': [],
+            'aftermath': []}
 
 
 def init_person(w, p):
@@ -1804,9 +1806,225 @@ def expire_prayer(w, p, pr=None):
         W.add_memory(p, d, '我跪了很久，没有人回答。')
         if before_pub >= 40:
             add_observation(w, p, 'prayer_changed', '近来祈祷时总盯着祭坛出神，不像从前那样虔诚。')
+        _af_obs(w, 3, p['id'], 'unanswered_stare',
+                f'{p["name"]}今日又去了祭坛，只是没有再跪下。', doubt=3)
+        _af_obs(w, 10, p['id'], 'altar_less',
+                f'{p["name"]}近来绕开了祭坛，脸上的神色淡了。', doubt=3)
         W.add_notice(w, 'prayer', f"{p['name']}的祈祷一直没有回音，渐渐不再跪了。", p['id'])
         pr['result_summary'] = f'{p["name"]}的祈愿过期了，你没有回应。'
     return pr
+
+
+# ----------------------------------------------------------------------------
+# 余波：回应之后数日到半月里，人间慢慢显出的后续
+# （可观察行为 / 公开大事 / 由刚发生的事引出的新祈愿）
+# ----------------------------------------------------------------------------
+def _add_aftermath(w, delay, kind, **kw):
+    st = w.setdefault('oath', default_oath())
+    arr = st.setdefault('aftermath', [])
+    if len(arr) >= AFTERMATH_LIMIT:
+        return None
+    item = {'due': int(w['day']) + max(1, int(delay)), 'kind': kind}
+    item.update(kw)
+    arr.append(item)
+    return item
+
+
+def _af_obs(w, delay, pid, okind, text, **att):
+    if not pid:
+        return None
+    return _add_aftermath(w, delay, 'observe', pid=pid, okind=okind, text=text,
+                          attitude={k: v for k, v in att.items() if v})
+
+
+def _af_event(w, delay, ev_kind, text, pids=()):
+    return _add_aftermath(w, delay, 'event', ev_kind=ev_kind, text=text,
+                          pids=[x for x in pids if x])
+
+
+def _af_prayer(w, delay, pid, pkind, about, text):
+    return _add_aftermath(w, delay, 'prayer', pid=pid, pkind=pkind, about=about, text=text)
+
+
+def _receipt_detail(w, receipt):
+    lid = (receipt or {}).get('ledger')
+    if lid is None:
+        return {}
+    for e in reversed(w.get('ledger', [])):
+        if e.get('id') == lid:
+            return e.get('detail') or {}
+    return {}
+
+
+def schedule_aftermath(w, pr, key, receipt):
+    """一次回应至少留下两拍余波：数日后的人物举动，以及更晚的大事或新祈愿。"""
+    p = W.by_id(w, pr.get('pid'))
+    if not p or not p.get('alive'):
+        return
+    want = request_want(pr)
+    req = pr.get('request') or {}
+    pid, pn = p['id'], p['name']
+    target = W.by_id(w, req.get('target')) if req.get('target') else None
+    tid, tn = (target['id'], target['name']) if target else (None, '')
+    det = _receipt_detail(w, receipt)
+    old = W.by_id(w, det.get('old_partner')) if det.get('old_partner') else None
+    oldn = old['name'] if old else ''
+
+    if key == 'refuse':
+        _af_obs(w, 3, pid, 'refused_knee', f'{pn}在祭坛前跪了很久才起身，拍土时没再看祭坛一眼。', doubt=4)
+        _af_obs(w, 9, pid, 'altar_less', f'{pn}这些天绕开了祭坛，宁可多走一段路。', doubt=3)
+        return
+    if key == 'acknowledge':
+        _af_obs(w, 4, pid, 'consoled', f'{pn}离开祭坛时脚步比来时轻了些，回头望了一眼。', gratitude=4)
+        return
+
+    if want == 'love':
+        if key == 'grant_force':
+            _af_obs(w, 3, tid, 'bound', f'{tn}总跟在{pn}身后，旁人喊TA，也像没听见。', fear=4)
+            if old and old.get('alive'):
+                _af_obs(w, 7, old['id'], 'night_watch', f'夜里有人看见{oldn}独自坐在河边，很久没有回去。',
+                        resentment=8, doubt=5)
+                _af_obs(w, 12, old['id'], 'blaspheme', f'{oldn}对着祭坛低声说了句什么，说完便冷笑着走开了。',
+                        resentment=6, devotion=-4)
+            _af_event(w, 9, 'aftermath', f'{pn}与{tn}近来形影不离，营地里的人都看在眼里。', [pid, tid])
+            _af_prayer(w, 14, pid, 'love', tid,
+                       f'{tn}的人就在我身边了，可TA的眼睛空空的。求您——让TA真心爱我。')
+        elif key == 'grant_soft':
+            _af_obs(w, 3, tid, 'touched', f'{tn}近来常不自觉地走神，目光总追着{pn}。', doubt=4)
+            _af_obs(w, 9, pid, 'altar_often', f'{pn}每天收工后都去祭坛前站一会儿，嘴角带着笑。', gratitude=6)
+            _af_event(w, 6, 'aftermath', f'{tn}望{pn}的眼神，近来有些不一样了。', [pid, tid])
+        elif key == 'twist_elsewhere':
+            third = W.by_id(w, det.get('third'))
+            if third and third.get('alive'):
+                _af_event(w, 3, 'aftermath', f'{tn}近来总与{third["name"]}走在一起，有说有笑。', [tid, third['id']])
+            _af_obs(w, 6, pid, 'smoldering', f'{pn}这些天一句话也不说，收工时把锄头重重砸进土里。',
+                    resentment=8, doubt=4)
+            _af_obs(w, 12, pid, 'altar_less', f'{pn}不再去祭坛了。', doubt=3)
+        elif key == 'twist_refuse':
+            _af_event(w, 3, 'aftermath', f'{tn}一见{pn}就绕道走，连话都不肯说。', [tid, pid])
+            _af_obs(w, 8, pid, 'isolated', f'{pn}近来独来独往，再不提{tn}的名字。', resentment=5)
+        elif key in ('grant_union', 'grant_fated'):
+            _af_event(w, 4, 'aftermath', f'{tn}与{pn}搬进了同一间屋子，门前的灯亮到很晚。', [pid, tid])
+            if old and old.get('alive'):
+                _af_obs(w, 8, old['id'], 'grief_altar', f'{oldn}夜里独自在坟前方向站了很久，不知在想谁。',
+                        resentment=6)
+            _af_obs(w, 10, tid, 'touched', f'{tn}近来总是笑着，连干活都比从前利索。', gratitude=4)
+        return
+
+    if want == 'heal':
+        tgt = target or p
+        gtid, gtn = tgt['id'], tgt['name']
+        if key == 'grant':
+            _af_obs(w, 3, gtid, 'recovered', f'{gtn}气色一天天回来了，见人就说神听见了祈祷。', gratitude=6)
+            _af_obs(w, 8, pid, 'altar_often', f'{pn}近来常去祭坛前跪拜，谢了又谢。', gratitude=5)
+            if gtid != pid:
+                _af_event(w, 5, 'aftermath', f'{pn}守在{gtn}床边，直到TA能下地走路。', [pid, gtid])
+        elif key == 'twist_transfer':
+            to = det.get('transferred_to')
+            _af_obs(w, 2, gtid, 'recovered', f'{gtn}的寒热退了，只是精神还有些发虚。', gratitude=4)
+            q = W.by_id(w, to) if to and to != 'delayed' else None
+            if q:
+                _af_obs(w, 3, q['id'], 'night_sick',
+                        f'{q["name"]}病得突然，村里人私下嘀咕这病来得蹊跷。', resentment=6, doubt=4)
+            _af_obs(w, 9, pid, 'guilty_relief', f'{pn}见{gtn}好了，松了一口气，却不敢看旁人的脸色。', fear=4)
+        elif key == 'twist_delay':
+            _af_obs(w, 6, gtid, 'recovered', f'{gtn}熬过那几日，终于能坐起来了，只是从此落下了怕风的身子。', doubt=4)
+            _af_obs(w, 10, pid, 'unanswered_stare', f'{pn}等了三天，等得白了头，再去祭坛时话少了很多。', resentment=5)
+        else:
+            _af_obs(w, 4, gtid, 'recovered', f'{gtn}的病好了，营地里的人都说是奇迹。', gratitude=5)
+        return
+
+    if want in ('food', 'rain'):
+        word = '雨' if want == 'rain' else '丰收'
+        if key == 'grant':
+            adults = [q for q in population(w) if W.age_years(w, q) >= 16]
+            _af_event(w, 3, 'aftermath', f'{word}之后，仓里满了，人们跪在祭坛前念了很久的谢词。',
+                      [q['id'] for q in adults])
+            if adults:
+                _af_obs(w, 10, adults[0]['id'], 'devout_visible',
+                        f'{adults[0]["name"]}逢人便说，这场{word}是神赐的。', public_devotion=8, gratitude=6)
+        elif key == 'twist_flood':
+            _af_obs(w, 3, pid, 'lost_after_flood', f'{pn}站在被水冲过的田边，半天没有动。', resentment=10, doubt=8)
+            _af_event(w, 8, 'aftermath', '河湾的人都在私下嘀咕：这场洪水，来得太巧了。', [pid])
+        elif key == 'twist_greed':
+            _af_obs(w, 3, pid, 'hoarding', f'{pn}家囤着粮，邻家的灶却冷着，路上碰见也互不招呼。', doubt=3)
+            _af_event(w, 8, 'aftermath', f'有人看见邻居在{pn}家门口站了很久，最后什么都没说就走了。', [pid])
+        else:
+            _af_event(w, 4, 'aftermath', '河湾这几日风调雨顺，人人都念着神的好。', [])
+        return
+
+    if want == 'family':
+        if key == 'grant':
+            _af_obs(w, 4, tid or pid, 'family_well', f'{(tn or pn)}一家近来气色好了许多，灶上的火也旺了。', gratitude=5)
+            _af_event(w, 9, 'aftermath', f'{pn}一家人收拾得齐齐整整，逢人便说是神保佑。', [pid, tid])
+        else:
+            _af_obs(w, 4, pid, 'alone_blessed', f'{pn}得了好处，回头看了看还在发愁的家人，没说话。', doubt=4)
+            _af_obs(w, 10, pid, 'guilty_relief', f'{pn}夜里翻来覆去睡不着，第二日一早就去了祭坛。', doubt=2)
+        return
+
+    if want == 'punish':
+        if key in ('grant', 'grant_calamity'):
+            _af_obs(w, 3, tid, 'fearful', f'{tn}家接连遭殃，夜里早早吹了灯，门闩得死死的。', fear=12, resentment=8)
+            _af_obs(w, 9, pid, 'vengeful', f'{pn}跪在祭坛前说了一句“报应”，起身时神色快意。', gratitude=6, fear=8)
+        else:
+            _af_obs(w, 4, pid, 'bewildered', f'{pn}不明白灾祸为何落到自己头上，整日唉声叹气。', doubt=8, resentment=6)
+        return
+
+    if want == 'release_twist':
+        _af_obs(w, 3, pid, 'released', f'{pn}像是从一场大梦里醒过来，怔怔地问旁人这两天发生了什么。', gratitude=8)
+        _af_obs(w, 10, pid, 'altar_often', f'{pn}又去祭坛了，这回跪得比从前安稳。', devotion=4)
+        return
+
+    # guidance 及其他
+    _af_obs(w, 4, pid, 'inspired', f'{pn}做事比从前有章法了，像是一下子想通了什么。', gratitude=4)
+    _af_event(w, 10, 'aftermath', f'{pn}近来常在本子上记些什么，旁人问起，只笑不说。', [pid])
+
+
+def _apply_aftermath(w, it, d, rnd):
+    kind = it.get('kind')
+    if kind == 'observe':
+        p = W.by_id(w, it.get('pid'))
+        if not p or not p.get('alive'):
+            return
+        init_person(w, p)
+        att = it.get('attitude') or {}
+        if att:
+            adjust_attitude(w, p, **att)
+        okind, text = it.get('okind', 'aftermath'), it.get('text', '')
+        recent = p.get('observations', [])[-6:]
+        if not any(o.get('kind') == okind and o.get('text') == text for o in recent):
+            add_observation(w, p, okind, text)
+        W.add_memory(p, d, text)
+    elif kind == 'event':
+        pids = [x for x in it.get('pids', []) if W.by_id(w, x) and W.by_id(w, x).get('alive')]
+        add_world_event(w, it.get('ev_kind', 'aftermath'), it.get('text', ''), pids=pids)
+        W.add_notice(w, 'aftermath', it.get('text', ''), pids[0] if len(pids) == 1 else None)
+    elif kind == 'prayer':
+        p = W.by_id(w, it.get('pid'))
+        if not p or not p.get('alive') or p.get('prayer') or p.get('state') == 'pray':
+            return
+        pr = W.start_prayer(w, p, d, rnd, kind=it.get('pkind'), about=it.get('about'))
+        if pr and it.get('text'):
+            pr['text'] = it['text']
+            pr['text_src'] = 'local'
+            pr['aftermath'] = True
+
+
+def tick_aftermath(w, d, rnd):
+    st = w.setdefault('oath', default_oath())
+    arr = st.setdefault('aftermath', [])
+    if not arr:
+        return
+    due = sorted([x for x in arr if x.get('due', 0) <= d],
+                 key=lambda x: (x.get('due', 0), x.get('kind', '')))
+    if not due:
+        return
+    st['aftermath'] = [x for x in arr if x.get('due', 0) > d]
+    for it in due:
+        try:
+            _apply_aftermath(w, it, d, rnd)
+        except Exception:
+            continue
 
 
 def resolve_prayer(w, pr, key, params=None):
@@ -1840,13 +2058,19 @@ def resolve_prayer(w, pr, key, params=None):
         p.update(state='idle', task=None, tx=None, ty=None, busy_until=0)
     p['pray_cooldown'] = max(p.get('pray_cooldown', 0), d + 10)
     if key == 'refuse':
-        return _refuse(w, pr, p)
+        rec = _refuse(w, pr, p)
+        schedule_aftermath(w, pr, key, rec)
+        return rec
     if key == 'acknowledge':
-        return _acknowledge(w, {'d': d, 'p': p, 'pr': pr, 'opt': opt, 'params': params or {}}, key)
+        rec = _acknowledge(w, {'d': d, 'p': p, 'pr': pr, 'opt': opt, 'params': params or {}}, key)
+        schedule_aftermath(w, pr, key, rec)
+        return rec
     handler = _HANDLERS.get(request_want(pr))
     if not handler:
         raise Reject('这种祈愿暂时无法这样回应。')
-    return handler(w, {'d': d, 'p': p, 'pr': pr, 'opt': opt, 'params': params or {}}, key)
+    rec = handler(w, {'d': d, 'p': p, 'pr': pr, 'opt': opt, 'params': params or {}}, key)
+    schedule_aftermath(w, pr, key, rec)
+    return rec
 
 
 # ----------------------------------------------------------------------------
@@ -1936,6 +2160,8 @@ def daily(w, d, rnd):
             q['sick_until'] = max(q.get('sick_until', 0), d + 8)
             q['mood'] = '病中'
             W.add_memory(q, d, '我忽然发起寒热，浑身没有力气。')
+    # 3.5 余波：之前回应的后果在数日到半月后慢慢显出来
+    tick_aftermath(w, d, rnd)
     # 4. 权柄随人口解封/升级
     sync_authorities(w)
     # 5. 香火重铸与凡人持有者的权柄使用
