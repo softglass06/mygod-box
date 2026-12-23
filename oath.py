@@ -528,6 +528,11 @@ def new_prayer(w, p, d, rnd, kind=None, about=None):
           'priority': 1.0, 'deadline': d + days, 'text_src': 'local', 'refused': False,
           'resonance': resonance}
     pr['priority'] = prayer_priority(w, p, pr)
+    # 每条新祈愿都是玩家要面对的“回合”：俯瞰时自动停顿并提示（下凡/离开中不停）。
+    pr['spotlight'] = True
+    st0 = w.setdefault('oath', default_oath())
+    if not w.get('visit') and not st0.get('away'):
+        w['speed'] = 0
     w['prayers'].append(pr)
     if kind in ('family', 'grief', 'sick', 'love', 'food') and not w.get('silent'):
         import souls
@@ -580,6 +585,7 @@ def prayer_entries(w):
             'resonance': pr.get('resonance', 0),
             'expiresIn': max(0, pr.get('deadline', pr['day'] + PRAYER_EXPIRE) - w['day']),
             'urgent': urgent, 'want': want, 'request': req, 'relatedNames': related,
+            'spotlight': bool(pr.get('spotlight')),
         })
     out.sort(key=lambda x: (-x['priority'], x['day'], x['id']))
     return out

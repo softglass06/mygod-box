@@ -116,7 +116,9 @@ def setup(w,b=None):
         w['archive']=[]
         W.add_notice(w,'world',f"河湾初开，世上共有{len(people)}位初民。")
         w['stockpile']=len(people)*6
-        w['script'].update(hardship=True,hardship_prayer=True)
+        # 入世新纪世保留第 9 日求缘与第 24 日坏粮/求食的脚本开场；旧模式仍跳过脚本。
+        if w.get('era') != 'oath':
+            w['script'].update(hardship=True,hardship_prayer=True)
     for p in w['people']:traits(w,p)
 
 def close(a,b):

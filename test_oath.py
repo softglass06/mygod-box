@@ -157,6 +157,50 @@ class TestOathWorld(OathBase):
         self.assertAlmostEqual(bd2['heroes'], 1.0 / 60.0, places=4)
         self.assertEqual(oath.snapshot_info(w)['breakdown']['total'], bd2['total'])
 
+    def test_start_paused_and_new_prayer_auto_pauses(self):
+        tmp = tempfile.TemporaryDirectory()
+        g = game.Game(tmp.name)
+        self.tmp = tmp
+        self.g = g
+        g.ai.key = ''
+        g.ai.enabled = False
+        with patch('game.secrets.randbits', return_value=31):
+            s = g.start({'mode': 'faith', 'era': 'oath', 'origin': 'create',
+                         'names': ['江照', '叶蘅', '闻舟', '苏砚'],
+                         'count': 4, 'groups': 0, 'kin': 'strict', 'hard': 1, 'pace': 0,
+                         'fate': 'fixed', 'profiles': [], 'region': '中州'})
+        w = g.world
+        self.assertEqual(w['speed'], 0, '入世开局应静立等玩家点倍率')
+        self.assertIn('1×', s['notices'][-1]['text'])
+        w['speed'] = 3
+        to_day9(w)
+        pr = love_prayer(w)
+        self.assertTrue(pr['spotlight'])
+        self.assertEqual(w['speed'], 0, '新祈愿到来时俯瞰应自动停顿')
+        entry = next(e for e in g.state()['prayers'] if e['id'] == pr['id'])
+        self.assertTrue(entry['spotlight'])
+
+    def test_hardship_opening_runs_and_asks_for_food(self):
+        g, w = self.start()
+        p2 = world.by_id(w, 'p2')
+        for _ in range(23):
+            world.advance_day(w)
+        self.assertEqual(w['day'], 24)
+        self.assertIn('hardship', [n['kind'] for n in w['notices'][-4:]])
+        self.assertGreaterEqual(p2['hunger'], 45)
+        pr = next((x for x in w['prayers'] if x['pid'] == 'p2' and x.get('kind') == 'food'), None)
+        self.assertIsNotNone(pr, '第 24 日坏粮后叶蘅应求食')
+
+    def test_snapshot_filters_old_system_notices(self):
+        g, w = self.start()
+        world.add_notice(w, '兽史', '岩羊一族领悟了筑巢。')
+        world.add_notice(w, 'scene', '江照靠近叶蘅。')
+        world.add_notice(w, 'aftermath', '叶蘅总跟在闻舟身后。')
+        kinds = [n['kind'] for n in g.state()['notices']]
+        self.assertNotIn('兽史', kinds)
+        self.assertNotIn('scene', kinds)
+        self.assertIn('aftermath', kinds)
+
 
 class TestLovePrayer(OathBase):
     def test_day9_love_prayer_options(self):

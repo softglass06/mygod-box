@@ -69,6 +69,7 @@ let pendingTwist = null, pendingAbility = null;
 let pendingShape = null, pendingDisaster = null;
 let currentPreview = null, currentToken = null, pendingFlow = null, modalKind = null;
 let currentPrayer = null;
+let oathSeenPrayers = new Set();
 let currentOathId = null;
 let meetTurns = [], meetLast = null, talkPending = false;
 let descendForced = false;
@@ -185,6 +186,8 @@ function applyState(s, opts = {}) {
     $('#entry').hidden = true;
     $('#game').hidden = false;
     startCanvas();
+    // 读档/重开局时，已有祈愿不自动弹窗；只弹此后新到的。
+    oathSeenPrayers = new Set((s.prayers || []).map(pr => pr.id));
   }
   for (const p of s.people) {
     if (!p.alive) continue;
@@ -203,6 +206,7 @@ function applyState(s, opts = {}) {
   updateHint();
   checkLetters();
   if (!s.visit) handleNotices(!!opts.fresh);
+  if (!s.visit) maybeAutoPrayer();
   if (s.started && s.era==='oath' && !s.visit && s.oath?.pendingDescent && !modalKind && !entryOpen) {
     openForcedDescent(s.oath.pendingDescent);
   }
@@ -390,6 +394,7 @@ function afterStart(res) {
   pendingFlow = null;
   currentPrayer = null;
   cardCache = { id: null, html: '' };
+  oathSeenPrayers = new Set();
   hudCache = '';
   clearNotices();
   noticeInit = true;
@@ -566,7 +571,7 @@ function handleNotices(fresh) {
       if(n.kind==='prayer' && (S.silent || !citizen(n.pid)?.watched || !S.prayers.some(p=>p.pid===n.pid && p.day===n.day)))continue;
       if(S.era==='oath' && n.kind==='prayer'){
         const pr=S.prayers.find(p=>p.pid===n.pid);
-        if(!pr || !(pr.watched || pr.urgent))continue;
+        if(!pr || !(pr.spotlight || pr.watched || pr.urgent))continue;
       }
       pushNotice(n);
     }
@@ -1145,12 +1150,21 @@ function showOathPrayers() {
   `, { wide: true, kind: 'prayers' });
 }
 async function openPrayerCard(id) {
+  oathSeenPrayers.add(id);
   pauseWorld();
   try {
     const r = await post('prayer', { op: 'options', id });
     currentPrayer = { id, options: r.options || [], prayer: r.prayer, faith: r.faith, key: null, params: null };
     renderPrayerCard(r.prayer, r.options || [], r.faith);
   } catch (e) { currentPrayer = null; }
+}
+function maybeAutoPrayer() {
+  if (!S || S.era !== 'oath' || S.visit || S.journey || entryOpen || modalKind) return;
+  if (S.oath?.pendingDescent) return;
+  const fresh = (S.prayers || []).find(pr => pr.spotlight && !oathSeenPrayers.has(pr.id));
+  if (!fresh) return;
+  oathSeenPrayers.add(fresh.id);
+  openPrayerCard(fresh.id);
 }
 function renderPrayerCard(pr, options, faith) {
   if (!pr) return;
@@ -1219,6 +1233,7 @@ function showReceipt(r) {
     </div>
     <p class="reply-text">${esc(r.summary || '')}</p>
     <div class="receipt-lines">${lines}</div>
+    ${S && S.era === 'oath' ? '<p class="hint-small">此后几日，留意大事与人物近况——你的选择会在人间慢慢长出余波。</p>' : ''}
     <div class="modal-foot">
       <button class="ghost-btn" data-act="closeModal">合上</button>
       ${r.pid ? `<button class="mini-btn gold" data-act="receiptPerson" data-id="${escAttr(r.pid)}">看看${esc(r.name || 'TA')}现在怎样</button>` : ''}

@@ -68,6 +68,10 @@ PRAYER_PAIN = {'conflict': 78, 'grief': 72, 'sick': 68, 'food': 55, 'love': 44,
                'family': 38, 'faith': 25, 'peace': 18, 'rain': 36, 'punish': 40}
 PRAYER_EXPIRE = 14
 
+# 入世（era='oath'）只向玩家推送与人和神有关的通知，旧系统（兽史/场景等）静默。
+OATH_NOTICE_KINDS = ('world', 'prayer', 'hardship', 'miracle', 'disaster', 'death',
+                     'birth', 'couple', 'answer', 'heartbreak', 'aftermath')
+
 STEAM = [
     {'key': '水车', 'name': '蒸汽水车', 'need': 25, 'desc': '架在河湾边，每日自动带回 2 份粮食。'},
     {'key': '灯', 'name': '蒸汽灯', 'need': 60, 'desc': '长明不熄。每日信仰增速 +0.3，夜里营地也暖。'},
@@ -2192,6 +2196,9 @@ def snapshot(w):
         snap['letters'] = []
         snap['highlights'] = []
         snap['prayers'] = oath.prayer_entries(w)
+        # 入世只播与人和神有关的事；兽史/开智/场景等旧系统通知不再刷屏。
+        snap['notices'] = [n for n in w['notices']
+                           if n.get('kind') in OATH_NOTICE_KINDS][-12:]
         snap['oath'] = oath.snapshot_info(w)
     else:
         snap['era'] = None

@@ -564,7 +564,9 @@ class Game:
             oath.ensure_world(w)
         mortal.begin(w,body)
         if era == 'oath':
-            world.add_notice(w, 'world', '入世 · 世人向你祈祷。回应什么，人间就长出什么。')
+            # 入世新世界开局静立，由玩家点倍率让时间流动；每条祈愿到来时也会自动停顿。
+            w['speed'] = 0
+            world.add_notice(w, 'world', '入世 · 世人向你祈祷。回应什么，人间就长出什么。点上方 1× 让时间开始。')
             oath.upgrade_world(w)
         self._acc = 0.0
         self.world = w

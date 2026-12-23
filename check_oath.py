@@ -86,24 +86,26 @@ def run(browser, url):
     shot(page, '44-oath-ctxmenu')
     page.keyboard.press('Escape')
 
-    # 推进到第 9 日，闻舟求爱
+    # 推进到第 9 日，闻舟求爱：新祈愿自动停顿并弹出祈愿卡
     page.locator('[data-act="speed"][data-v="3"]').click()
-    page.wait_for_function("S.day >= 9 && S.prayers.length > 0", timeout=30000)
-    page.locator('[data-act="speed"][data-v="0"]').click()
-    page.wait_for_timeout(300)
+    page.wait_for_selector('.modal .oath-opt', timeout=30000)
+    page.wait_for_timeout(250)
     st = state_of(page)
     pr = next(x for x in st['prayers'] if x['name'] == '闻舟')
     assert pr['kind'] == 'love' and '叶蘅' in pr['summary'], pr
     assert st['speed'] == 0
+    text = page.locator('.modal').inner_text()
+    for label in ('成全（动心）', '成全（夺走）', '扭曲（移情）', '扭曲（绝情）', '不回应'):
+        assert label in text, label
+    shot(page, '46-oath-prayer-card')
+    # 关掉自动弹出的卡 → 祈愿列表仍能看到同一份祈愿
+    page.locator('.modal [data-act="closeModal"]').first.click()
+    page.wait_for_timeout(200)
     page.locator('[data-act="prayers"]').click()
     page.wait_for_selector('.prayer-list-item')
     shot(page, '45-oath-prayers')
     page.locator('.prayer-list-item').first.click()
     page.wait_for_selector('.modal .oath-opt')
-    text = page.locator('.modal').inner_text()
-    for label in ('成全（动心）', '成全（夺走）', '扭曲（移情）', '扭曲（绝情）', '不回应'):
-        assert label in text, label
-    shot(page, '46-oath-prayer-card')
     faith_before = st['faith']
     page.locator('.oath-opt').filter(has_text='成全（夺走）').click()
     page.wait_for_selector('[data-act="prayConfirm"]')
