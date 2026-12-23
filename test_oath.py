@@ -1226,6 +1226,91 @@ class TestProtectionAndAbsence(OathBase):
         self.assertEqual(w['returnNews']['era'], 'oath')
 
 
+class TestPlot(OathBase):
+    def _seed_mother(self):
+        g, w = self.start()
+        w['day'] = 5
+        mother = world.by_id(w, 'p2')
+        father = world.by_id(w, 'p1')
+        child = world.spawn_child(w, father, mother, w['day'], random.Random(3))
+        child['sick_until'] = w['day'] + 10
+        pr = world.start_prayer(w, mother, w['day'], random.Random(4), kind='family')
+        oath.expire_prayer(w, mother, pr)
+        world.kill(w, child, w['day'] + 2, '死于瘟疫', confirmed=True)
+        return g, w, mother, child
+
+    def test_tragedy_seeds_plot_and_stays_hidden(self):
+        g, w, mother, child = self._seed_mother()
+        plot = mother.get('divine_plot')
+        self.assertIsNotNone(plot, '求医未应且孩子病亡，应种下伤神线')
+        self.assertEqual(plot['stage'], 0)
+        self.assertEqual(plot['target_authority'], '抚愈')
+        self.assertIn('死了', plot['motive'])
+        blob = json.dumps(g.state(), ensure_ascii=False)
+        self.assertNotIn('divine_plot', blob)
+        self.assertNotIn('plot_seed', blob)
+        self.assertTrue(any(o['kind'] == 'plot_clue' for o in mother['observations']))
+
+    def test_plot_progresses_to_ambush_and_authority_loss(self):
+        g, w, mother, child = self._seed_mother()
+        since = mother['divine_plot']['since']
+        w['day'] = since + 20
+        oath.tick_plots(w, w['day'])
+        self.assertEqual(mother['divine_plot']['stage'], 1)
+        self.assertTrue(any('旧石堆' in o['text'] for o in mother['observations']))
+        w['day'] = since + 50
+        oath.tick_plots(w, w['day'])
+        self.assertEqual(mother['divine_plot']['stage'], 2)
+        self.assertTrue(any('绳索和铁器' in o['text'] for o in mother['observations']))
+        w['day'] = since + 80
+        oath.tick_plots(w, w['day'])
+        self.assertEqual(mother['divine_plot']['stage'], 3)
+        self.assertTrue(any('恭候' in o['text'] for o in mother['observations']))
+        self.assertTrue(any(e['kind'] == 'rumor' and '恭候' in e['text'] for e in w['world_events']))
+        p4 = world.by_id(w, 'p4')
+        p4['sick_until'] = w['day'] + 20
+        g.handle('enter', {'kind': 'new', 'name': '沈川', 'sex': 'm'})
+        v = w['visit']
+        av = world.by_id(w, v['id'])
+        mother['x'], mother['y'] = av['x'], av['y']
+        if not v.get('jailed'):
+            g.handle('walk', {'x': int(av['x']), 'y': int(av['y'])})
+        self.assertTrue(v.get('jailed'), '进入设伏者三格内应被围')
+        self.assertEqual(v['jailed']['kind'], 'plot')
+        self.assertEqual(v['jailed']['by'], 'p2')
+        v['jailed']['demand'] = {'kind': 'bless', 'target': 'p2', 'cost': 2, 'label': '给叶蘅一点神赐的吉兆'}
+        g.handle('talk', {'id': 'p2', 'choice': 'refuse_demand'})
+        g.handle('talk', {'id': 'p2', 'choice': 'refuse_demand'})
+        g.handle('talk', {'id': 'p2', 'choice': 'refuse_demand'})
+        self.assertIsNone(w.get('visit'))
+        self.assertEqual(w['authorities']['抚愈']['state'], 'lost')
+        self.assertEqual(w['authorities']['抚愈']['holder'], 'p2')
+        self.assertEqual(mother.get('authority'), '抚愈')
+        self.assertEqual(mother['divine_plot']['stage'], 4)
+        self.assertTrue(any(e['kind'] == 'authority_used' for e in w['world_events']))
+        self.assertFalse(world.is_sick(w, p4), '持有者应立刻用抚愈去治别人')
+
+    def test_plot_soothed_by_granted_prayer_and_abandoned(self):
+        g, w = self.start()
+        p = world.by_id(w, 'p3')
+        p['god']['resentment'] = 70.0
+        p['divine_memory'].append({'ledger': None, 'day': w['day'], 'role': 'unanswered',
+                                   'perceived': '神没有听我的祈祷。', 'weight': 80})
+        plot = oath.maybe_seed_plot(w, p, 'test')
+        self.assertIsNotNone(plot)
+        w['day'] = plot['since'] + 80
+        oath.tick_plots(w, w['day'])
+        self.assertEqual(p['divine_plot']['stage'], 3)
+        oath._plot_soothe(w, p, 'grant')
+        self.assertEqual(p['divine_plot']['stage'], 2)
+        self.assertEqual(p['god']['resentment'], 52.0)
+        oath._plot_soothe(w, p, 'grant')
+        self.assertEqual(p['god']['resentment'], 34.0)
+        oath.tick_plots(w, w['day'] + 1)
+        self.assertIsNone(p['divine_plot'], '怨念被安抚到阈值以下，伤神线消散')
+        self.assertTrue(any(o['kind'] == 'plot_abandoned' for o in p['observations']))
+
+
 class TestDescentAndJail(OathBase):
     def test_choice_only_talk_and_actions(self):
         g, w = self.start()

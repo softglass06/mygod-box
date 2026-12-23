@@ -31,6 +31,18 @@ FORCE_DESCENT_EVERY = 60
 WATCH_LIMIT = 2          # 入世同时眷顾的人数上限：在乎谁，是一种选择
 PRAYER_COOLDOWN = 10     # 同一个人两次祈愿之间至少相隔的日数
 
+# 凡人伤神线（密谋）：怨恨够深、有可归因的伤痛、性格够狠的人，会在约 80 日后设伏。
+PLOT_RESENTMENT = 50
+PLOT_SOOTHE_BELOW = 38
+PLOT_STAGE_DAYS = (20, 50, 80)
+_WANT_AUTH = {'heal': '抚愈', 'rain': '雨露', 'food': '丰穰', 'love': '牵缘',
+              'release_twist': '牵缘', 'punish': '灾劫', 'guidance': '启迪'}
+_PLOT_CLUES = {
+    1: ('有人看见{name}夜里独自在村外的旧石堆前跪了很久。', 'plot_clue'),
+    2: ('{name}家近来添了绳索和铁器，有人问起，只说是修屋顶用的。', 'plot_clue'),
+    3: ('{name}忽然在祭坛前大声祈祷，请神显灵，说愿意在村口恭候。旁人只当TA是伤心糊涂了。', 'plot_bait'),
+}
+
 # 权柄随人口解封与升级（人口 = 躯壳，信仰 = 神力）
 POP_LEVEL2 = 6          # 四大基础权柄升到二阶
 POP_ENLIGHTEN = 8       # 「启迪」解封
@@ -1812,6 +1824,7 @@ def expire_prayer(w, p, pr=None):
                 f'{p["name"]}今日又去了祭坛，只是没有再跪下。', doubt=3)
         _af_obs(w, 10, p['id'], 'altar_less',
                 f'{p["name"]}近来绕开了祭坛，脸上的神色淡了。', doubt=3)
+        maybe_seed_plot(w, p, 'unanswered')
         W.add_notice(w, 'prayer', f"{p['name']}的祈祷一直没有回音，渐渐不再跪了。", p['id'])
         pr['result_summary'] = f'{p["name"]}的祈愿过期了，你没有回应。'
     return pr
@@ -2061,16 +2074,19 @@ def resolve_prayer(w, pr, key, params=None):
     p['pray_cooldown'] = max(p.get('pray_cooldown', 0), d + 10)
     if key == 'refuse':
         rec = _refuse(w, pr, p)
+        _plot_soothe_check(w, p, key)
         schedule_aftermath(w, pr, key, rec)
         return rec
     if key == 'acknowledge':
         rec = _acknowledge(w, {'d': d, 'p': p, 'pr': pr, 'opt': opt, 'params': params or {}}, key)
+        _plot_soothe(w, p, key)
         schedule_aftermath(w, pr, key, rec)
         return rec
     handler = _HANDLERS.get(request_want(pr))
     if not handler:
         raise Reject('这种祈愿暂时无法这样回应。')
     rec = handler(w, {'d': d, 'p': p, 'pr': pr, 'opt': opt, 'params': params or {}}, key)
+    _plot_soothe(w, p, key)
     schedule_aftermath(w, pr, key, rec)
     return rec
 
@@ -2170,6 +2186,8 @@ def daily(w, d, rnd):
             W.add_memory(q, d, '我忽然发起寒热，浑身没有力气。')
     # 3.5 余波：之前回应的后果在数日到半月后慢慢显出来
     tick_aftermath(w, d, rnd)
+    # 3.6 凡人伤神线：怨念→寻法→准备→设伏（只推进已生出的密谋）
+    tick_plots(w, d)
     # 4. 权柄随人口解封/升级
     sync_authorities(w)
     # 5. 香火重铸与凡人持有者的权柄使用
@@ -2520,8 +2538,118 @@ def check_tragedy_followup(w, dead, d):
         maybe_seed_plot(w, p, 'tragedy')
 
 
-def maybe_seed_plot(w, p, cause):
-    """密谋种子（第 7.3 节）留待后续实现；目前只保留入口。"""
+def _plot_authority(w, p):
+    auth = w.get('authorities') or {}
+    led = {e.get('id'): e for e in w.get('ledger', []) if e.get('requester') == p['id']}
+    for m in reversed(p.get('divine_memory', [])):
+        if m.get('weight', 0) < 55:
+            continue
+        e = led.get(m.get('ledger'))
+        want = (e or {}).get('detail', {}).get('want')
+        name = _WANT_AUTH.get(want)
+        if name and (auth.get(name) or {}).get('state') == 'active':
+            return name
+    for name in ('抚愈', '牵缘', '雨露', '丰穰', '启迪', '灾劫'):
+        if (auth.get(name) or {}).get('state') == 'active':
+            return name
+    return '抚愈'
+
+
+def maybe_seed_plot(w, p, cause='daily'):
+    """怨恨够深 + 有可归因的伤痛 + 性格够狠：在心里种下一条伤神线（隐藏，只通过线索露出）。"""
+    if not p or not p.get('alive') or p.get('avatar') or p.get('divine_plot'):
+        return None
+    init_person(w, p)
+    g = p['god']
+    gifts = p.get('gifts') or {}
+    if g.get('resentment', 0.0) < PLOT_RESENTMENT:
+        return None
+    strong = [m for m in p.get('divine_memory', [])
+              if m.get('weight', 0) >= 55 and m.get('role') in ('unanswered', 'victim', 'requester')]
+    if not strong:
+        return None
+    feats = sum(1 for k in ('毅力', '野心', '智慧', '领导') if float(gifts.get(k, 0) or 0) >= 55)
+    if feats < 2 and g.get('doubt', 0) < 55:
+        return None
+    m = strong[-1]
+    plot = {'stage': 0, 'since': w['day'], 'progress': 0, 'cause': cause,
+            'motive': m.get('perceived', '神没有听我的祈祷。'),
+            'target_authority': _plot_authority(w, p),
+            'clues': [], 'accomplice': None}
+    p['divine_plot'] = plot
+    add_observation(w, p, 'plot_seed',
+                    f'{p["name"]}近来祈祷时总盯着祭坛出神，起身时手攥得很紧。')
+    return plot
+
+
+def _plot_stage_enter(w, p, plot, stage):
+    tmpl, kind = _PLOT_CLUES.get(stage, ('', 'plot_clue'))
+    if not tmpl:
+        return
+    text = tmpl.format(name=p['name'])
+    plot.setdefault('clues', []).append({'day': w['day'], 'stage': stage, 'text': text})
+    add_observation(w, p, kind, text)
+    add_world_event(w, 'rumor', text, pids=[p['id']])
+    W.add_notice(w, 'aftermath', text, p['id'])
+
+
+def tick_plots(w, d):
+    """推进已生出的伤神线：怨念→寻法→准备→设伏。回应TA的祈愿可让它慢下来甚至消散。"""
+    for p in W.alive_people(w):
+        if p.get('avatar'):
+            continue
+        init_person(w, p)
+        plot = p.get('divine_plot')
+        if not plot or int(plot.get('stage', 0)) >= 4:
+            continue
+        if p['god'].get('resentment', 0) < PLOT_SOOTHE_BELOW:
+            p['divine_plot'] = None
+            add_observation(w, p, 'plot_abandoned',
+                            f'{p["name"]}近来像是放下了什么，不再独自往村外去了。')
+            continue
+        elapsed = d - int(plot.get('since', d))
+        new_stage = (0 if elapsed < PLOT_STAGE_DAYS[0] else
+                     1 if elapsed < PLOT_STAGE_DAYS[1] else
+                     2 if elapsed < PLOT_STAGE_DAYS[2] else 3)
+        if new_stage > int(plot.get('stage', 0)):
+            for st in range(int(plot.get('stage', 0)) + 1, new_stage + 1):
+                _plot_stage_enter(w, p, plot, st)
+            plot['stage'] = new_stage
+
+
+def _plot_soothe(w, p, key=''):
+    """神应允了这个人的祈愿：怨念松动，密谋延后（若已备好埋伏则退回准备阶段）。"""
+    plot = p.get('divine_plot')
+    if not plot or int(plot.get('stage', 0)) >= 4:
+        return
+    adjust_attitude(w, p, resentment=-18, gratitude=6)
+    if int(plot.get('stage', 0)) >= 3:
+        plot['stage'] = 2
+        plot['since'] = w['day'] - PLOT_STAGE_DAYS[1]
+    else:
+        plot['since'] = min(w['day'], int(plot.get('since', w['day'])) + 15)
+    add_observation(w, p, 'plot_soothed',
+                    f'{p["name"]}离开祭坛时神色松动了些，像卸下了一点什么。')
+
+
+def _plot_soothe_check(w, p, key):
+    """拒绝或沉默是火上浇油：达到条件时就地种下/推进伤神线。"""
+    if p.get('alive'):
+        maybe_seed_plot(w, p, 'refused')
+
+
+def _check_plot_ambush(w, v):
+    if not v or v.get('jailed'):
+        return None
+    p = W.by_id(w, v['id'])
+    if not p or not p.get('alive'):
+        return None
+    for q in W.alive_people(w):
+        if q['id'] == p['id'] or q.get('avatar'):
+            continue
+        plot = q.get('divine_plot') or {}
+        if int(plot.get('stage', 0)) == 3 and max(abs(q['x'] - p['x']), abs(q['y'] - p['y'])) <= 3:
+            return _jail_by(w, v, q, cause='plot', kind='plot')
     return None
 
 
@@ -2637,6 +2765,7 @@ def avatar_enter(w, b):
     w.pop('undo', None)
     if forced:
         W.add_notice(w, 'world', '神临之约已践：你下到凡间了。至少与一人交谈后才能离开。')
+    _check_plot_ambush(w, w['visit'])
     return w['visit']
 
 
@@ -2755,6 +2884,7 @@ def avatar_walk(w, x, y):
         while prev.get(t) and prev[t] != start:
             t = prev[t]
         p['x'], p['y'] = t
+        _check_plot_ambush(w, v)
         return
     dx, dy = x - p['x'], y - p['y']
     if abs(dx) >= abs(dy):
@@ -2764,6 +2894,7 @@ def avatar_walk(w, x, y):
         p['y'] += 1 if dy > 0 else -1
     p['x'] = max(0, min(w['map']['w'] - 1, p['x']))
     p['y'] = max(0, min(w['map']['h'] - 1, p['y']))
+    _check_plot_ambush(w, v)
 
 
 def _witnesses(w, p, radius=5):
@@ -2828,21 +2959,30 @@ def _maybe_jail(w, v, witnesses, cause):
     return captor
 
 
-def _jail_by(w, v, captor, cause='wish_machine'):
+def _jail_by(w, v, captor, cause='wish_machine', kind=None):
     d = w['day']
+    jk = kind or ('plot' if cause == 'plot' else 'wish_machine')
     v['jailed'] = {'by': captor['id'], 'since': d, 'demand_due': d + 3,
-                   'refusals': 0, 'kind': 'wish_machine', 'demand': None, 'complied': 0}
-    text = f'{captor["name"]}带人围住了你：“既然你有神力，就留下来帮我们吧。”你被囚禁了。'
+                   'refusals': 0, 'kind': jk, 'demand': None, 'complied': 0}
+    if jk == 'plot':
+        text = f'{captor["name"]}等在村口：“你果然来了。”TA眼里没有半分敬畏，“你欠我的，今天该还了。”你被围住了。'
+        public = f'{captor["name"]}带人围住了那个外乡人，不知为了什么。'
+        mem = '我等到了那个自称神的人。这一次，我要把欠我的讨回来。'
+    else:
+        text = f'{captor["name"]}带人围住了你：“既然你有神力，就留下来帮我们吧。”你被囚禁了。'
+        public = f'{captor["name"]}把外乡人留在了村里，说是要请他替大家祈福。'
+        mem = '我把那个外乡人留了下来。他一定有办法帮我们。'
     W.add_notice(w, 'world', text, captor['id'])
     ledger_add(w, 'avatar_jailed', targets=[v['id']], requester=captor['id'], authority=None,
-               public=False, detail={'by': captor['id'], 'kind': 'wish_machine', 'cause': cause},
+               public=False, detail={'by': captor['id'], 'kind': jk, 'cause': cause},
                summary=text)
-    add_world_event(w, 'avatar_jailed',
-                    f'{captor["name"]}把外乡人留在了村里，说是要请他替大家祈福。',
-                    pids=[v['id'], captor['id']])
-    W.add_memory(captor, d, '我把那个外乡人留了下来。他一定有办法帮我们。')
+    add_world_event(w, 'avatar_jailed', public, pids=[v['id'], captor['id']])
+    W.add_memory(captor, d, mem)
     init_person(w, captor)
-    adjust_attitude(w, captor, fear=5, devotion=5)
+    if jk == 'plot':
+        adjust_attitude(w, captor, fear=-5, doubt=-10, resentment=5)
+    else:
+        adjust_attitude(w, captor, fear=5, devotion=5)
     return v['jailed']
 
 
@@ -4183,6 +4323,10 @@ def on_avatar_killed(w, p, killer, reason='被杀'):
     if killer and killer.get('alive'):
         W.add_memory(killer, d, '我杀了那个自称神明的人。')
         adjust_attitude(w, killer, fear=10)
+        plot = killer.get('divine_plot')
+        if plot:
+            plot['stage'] = 4
+            plot['done_day'] = d
         # 7. 击杀者立刻获得权柄并可使用
         if name:
             holder_use(w, killer, force=True)
@@ -4196,6 +4340,9 @@ def _authority_for_killer(w, killer):
                 'release_twist': '牵缘', 'punish': '灾劫', 'guidance': '启迪'}
     auth = w.get('authorities') or {}
     prefs = []
+    plot = killer.get('divine_plot') or {}
+    if plot.get('target_authority'):
+        prefs.append(plot['target_authority'])
     for e in reversed(w.get('ledger', [])):
         if e.get('requester') != killer['id']:
             continue
@@ -4283,7 +4430,9 @@ def person_view(w, p):
         'partner': partner['id'] if partner and partner['alive'] else None,
         'partnerName': partner['name'] if partner and partner['alive'] else None,
         'watched': p['watched'],
-        'observations': p.get('observations', [])[-15:],
+        # 只下发可读的线索文本，内部 kind（如 plot_seed / plot_bait）不发给前端
+        'observations': [{'day': o.get('day'), 'text': o.get('text', '')}
+                         for o in p.get('observations', [])[-15:]],
         'publicRelations': rel,
         'publicEvents': events,
         'prayer': pr_view, 'prayerCount': p.get('prayer_count', 0),
