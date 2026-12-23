@@ -77,9 +77,8 @@ class Game:
                     backup=self.world_path.with_name('world.before-souls.json')
                     if not backup.exists():shutil.copyfile(self.world_path,backup)
                 self.world = world.upgrade(w)
-                import wild, incarnation
+                import wild
                 wild.init(self.world)
-                incarnation.ledger(self.world)
                 self.rev = int(data.get('rev', 0))
         except Exception:
             self.world = None
@@ -452,9 +451,6 @@ class Game:
                         st['absence']={'since':before,'population':start}
                     self.journey=dict(begin=before,end=before+years*world.YEAR_DAYS,population=start)
                     self._acc=0
-                elif op=='relic':
-                    import incarnation
-                    incarnation.command(w,body)
                 elif op=='replant':
                     import wild
                     z=wild.init(w)

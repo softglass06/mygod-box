@@ -59,18 +59,52 @@ def species_form(species, n, types):
     return species, bool(meta['flying'])
 
 
+ELEMENT_ORDER='火水风土雷'
+
+
 def adapt(z,a):
     types=Counter(k[0] for k,v in z['spirits'].items() if v==a['id'])
     if not types:return
-    element=max(types,key=lambda k:(types[k],k==a['id'][0]))
-    n=sum(types.values())
+    # 一只超凡兽最多同时走两条路径：数量最多的两系为“在修”，其余沉寂、不计入力量与能力。
+    active=dict(sorted(types.items(),key=lambda kv:(-kv[1],ELEMENT_ORDER.index(kv[0]) if kv[0] in ELEMENT_ORDER else 9))[:2])
+    element=max(active,key=lambda k:(active[k],k==a['id'][0]))
+    n=sum(active.values())
     species=a.get('species') or a.get('kind') or '风狼'
-    kind,flying=species_form(species,n,types)
+    kind,flying=species_form(species,n,active)
     hp=(2 if flying else 4)+min(n-1,4)
-    a.update(element=element,flying=flying,maxHp=hp,hp=hp,strength=n,kind=kind)
+    a.update(element=element,flying=flying,maxHp=hp,hp=hp,strength=n,kind=kind,
+             activeElements=list(active),dormant=sum(types.values())-n)
     if 'pack' not in a:
         tail=''.join(ch for ch in str(a['id'])[1:] if ch.isdigit())
         a['pack']=a['species']+str(((int(tail)-1)//6) if tail else 0)
+
+
+# 领地：元素在自己的主场地形中如鱼得水，攻防各超出一阶；风系爱闲逛，靠近高山也会增强。
+TERRAIN={'水':(1,),'火':(2,12,13),'土':(9,),'雷':(0,5),'风':(9,)}
+TERRITORY_NEED={'水':3,'火':4,'土':2,'雷':12,'风':2}
+
+
+def elem_count(z,a,el):
+    """该超凡兽身上“在修路径”中某元素的份数；沉寂的第三系不计。"""
+    if el not in (a.get('activeElements') or []):return 0
+    return sum(1 for k,v in z['spirits'].items() if v==a['id'] and k[0]==el)
+
+
+def territory(w,a):
+    el=a.get('element')
+    if el not in TERRAIN:return False
+    x,y=int(round(a.get('x',0))),int(round(a.get('y',0)))
+    got=0
+    for dx in range(-4,5):
+        for dy in range(-4,5):
+            if abs(dx)+abs(dy)>4:continue
+            if W.tile_at(w,x+dx,y+dy) in TERRAIN[el]:got+=1
+    return got>=TERRITORY_NEED[el]
+
+
+def eff_strength(w,a):
+    """领地内攻防超出一阶：力量按 +2 份计（对顶点形态同样有效）。"""
+    return a.get('strength',0)+(2 if territory(w,a) else 0)
 
 def preference(w,a,x,y):
     import regions
@@ -106,9 +140,6 @@ def habitat(w,a,r):
 
 def family_loss(w,a,hunter,r):
     z=w['wild']
-    import beastfolk
-    beastfolk.harm(w,a,hunter,True)
-    if z.get('clans',{}).get(a['pack'],{}).get('name'):return
     deaths=z.setdefault('packDeaths',Counter())
     key=a['pack']
     deaths[key]=deaths.get(key,0)+1
@@ -134,6 +165,8 @@ def family_loss(w,a,hunter,r):
 def setup(w):
     z=w['wild']
     z.setdefault('motes',{})
+    for a in z.get('animals',[]):
+        if a.get('species') and 'activeElements' not in a:adapt(z,a)
     if z.get('ecology'):
         if not z.get('packs'):
             for a in z['animals']:
@@ -192,15 +225,11 @@ def rank(z,p,e):
     return int(n>0)+int(n>=3)+int(n>=5)
 
 def evolve(w,a,old):
-    import incarnation as I
-    keys=I.held(w,old)
-    if keys:I.route(w,old,a['id'],keys,'latent')
     z=w['wild']
-    for k,v in z['spirits'].items():
+    for k,v in list(z['spirits'].items()):
         if v==old:z['spirits'][k]=a['id']
     count=list(z['spirits'].values()).count(a['id'])
     adapt(z,a)
-    I.resolve(w,a)
     if not a['flying'] and not W.walkable(w,a['x'],a['y']):
         a['x'],a['y']=W.nearest_walkable(w,a['x'],a['y']) or W.camp(w)
     msg=f"{a['species']}聚合到{count}份特性，现为{a['kind']}。"
@@ -209,9 +238,7 @@ def evolve(w,a,old):
 
 def bite(w,a,b):
     z=w['wild']
-    import incarnation
-    incarnation.death(w,b)
-    z['animals'].remove(b)
+    if b in z['animals']:z['animals'].remove(b)
     evolve(w,a,b['id'])
 
 def approach(w,a,b,r):
@@ -257,8 +284,13 @@ def ecology(w,d,r):
     z=w['wild']
     beasts=[a for a in z['animals'] if a.get('species')]
     learn(w,beasts,d)
-    import beastfolk
-    beastfolk.step(w,beasts,d,r)
+    if d%15==0:
+        earth=[b for b in beasts if b.get('element')=='土']
+        if earth:
+            for a in beasts:
+                if a.get('element')!='风' or a.get('prey') or a.get('vengeance') or d<a.get('flee',0):continue
+                b=min(earth,key=lambda q:distance(a,q))
+                if 1<distance(a,b)<=24:approach(w,a,b,r)
     counts=Counter(z['spirits'].values())
     people=[p for p in W.alive_people(w) if counts[p['id']]]
     hunted=z.get('hunt',{}).get('target')
@@ -283,7 +315,7 @@ def ecology(w,d,r):
                     if not w.get('danger'):p.pop('beastKiller',None)
             a.pop('vengeance')
         available.append(a)
-    feral=[a for a in available if not z.get('clans',{}).get(a['pack'],{}).get('name')]
+    feral=list(available)
     if d%60==0 and d>=180 and len(feral)>=2 and not z['raiders']:
         if d>=z.get('truce',0) and (max(z['losses'].values(),default=0)>=3 or sum(counts[p['id']] for p in people)>=len(z['spirits'])*.3):
             target=max(people or W.alive_people(w),key=lambda p:counts[p['id']],default=None)
@@ -331,10 +363,11 @@ def ecology(w,d,r):
         if distance(a,b)<=1:
             a.pop('prey')
             if b.get('flying') and not a.get('flying'):continue
-            attack=a['strength']+int('雷' in skills)
-            winner,loser=(a,b) if r.random()<attack/(attack+b['strength']) else (b,a)
+            attack=eff_strength(w,a)+int('雷' in skills)
+            winner,loser=(a,b) if r.random()<attack/(attack+eff_strength(w,b)) else (b,a)
             allies='火' in arts(z,winner) and any(q is not winner and q['pack']==winner['pack'] and distance(q,winner)<=5 for q in beasts)
-            loser['hp']-=max(1,1+winner['strength']+int(allies)-int('土' in arts(z,loser)))
+            guard=int('土' in arts(z,loser))+max(0,eff_strength(w,loser)-loser.get('strength',0))
+            loser['hp']-=max(1,1+eff_strength(w,winner)+int(allies)-guard)
             if loser['hp']<=0:bite(w,winner,loser)
             else:a['prey']=b['id']
             break
@@ -356,6 +389,10 @@ def process_motes(w,d,r,people):
     for a in list(z['animals']):
         for uid,(mx,my) in list(motes.items()):
             if abs(a['x']-mx)+abs(a['y']-my)<=1:
+                if a.get('species'):
+                    active=set(a.get('activeElements') or [])
+                    if uid[0] not in active and len(active)>=2:
+                        continue
                 motes.pop(uid);z['spirits'][uid]=a['id']
                 if a.get('species'):
                     old=a.get('kind')
@@ -381,15 +418,41 @@ def process_motes(w,d,r,people):
                 if opts:motes[uid]=list(r.choice(opts))
 
 
-def _earth_move(w,a,d,r):
-    """土系三阶及以上：搬山——在周围隆起山石，永久改变地形。"""
+def _feat_level(w,a,el):
+    n=elem_count(w['wild'],a,el)
+    if n<=0:return 0
+    lv=1+(n>=3)+(n>=5)
+    if territory(w,a):lv=min(4,lv+1)   # 领地内比本身再超出一阶
+    return lv
+
+
+def _near_people(w,x,y,radius):
+    return [p for p in W.alive_people(w) if not p.get('avatar') and abs(p['x']-x)+abs(p['y']-y)<=radius]
+
+
+def _awe(w,msg,witnesses=()):
+    """凡人把超凡生物改变天地的举动，当作神迹来敬畏（入世时影响对神的态度与香火）。"""
+    note(w,msg)
+    for p in witnesses:
+        if not p.get('alive') or p.get('avatar'):continue
+        W.add_memory(p,w['day'],msg)
+        if w.get('era')=='oath' and p.get('god') is not None:
+            import oath
+            oath.adjust_attitude(w,p,fear=3,public_devotion=4,devotion=2)
+
+
+def _earth_move(w,a,d,r,lv=None):
+    """土系：搬山——在领地周围隆起山石，永久改变地形；份数越多范围越大。"""
     import town
     z=w['wild']
+    lv=lv or max(1,_feat_level(w,a,'土'))
+    want=int(1+lv*1.5)
+    reach=min(5,2+lv//2+1) if lv<4 else 5
     raised=0
-    for _ in range(40):
-        if raised>=3:break
-        dx,dy=r.randint(-4,4),r.randint(-4,4)
-        if not 2<=abs(dx)+abs(dy)<=4:continue
+    for _ in range(60):
+        if raised>=want:break
+        dx,dy=r.randint(-reach,reach),r.randint(-reach,reach)
+        if not 2<=abs(dx)+abs(dy)<=reach:continue
         x,y=a['x']+dx,a['y']+dy
         if W.tile_at(w,x,y)!=0 or town.taken(w,x,y,1):continue
         if any(a2[:2]==[x,y] for a2 in z['rocks']):continue
@@ -398,50 +461,65 @@ def _earth_move(w,a,d,r):
         raised+=1
     if raised:
         W.refresh_forage(w)
-        note(w,f'{a["kind"]}搬山——周围隆隆隆起{raised}格山石，地形为之改变。')
+        msg=f'{a["kind"]}搬山——周围隆隆隆起{raised}格山石，地形为之改变，乡人都说这是神迹。'
+        _awe(w,msg,_near_people(w,a['x'],a['y'],10))
 
 
-def _water_flood(w,a,d,r):
-    """水系三阶及以上：兴风作浪——靠近活人时可能发动洪水。"""
+def _water_flood(w,a,d,r,lv=None):
+    """水系：兴风作浪——在领地（近水之处）发动洪水；份数越多范围与频率越大。"""
     if d<w.get('weather',{}).get('flood_until',0):return
-    if not any(distance(a,p)<=14 for p in W.alive_people(w) if not p.get('avatar')):return
-    if r.random()>=0.45:return
+    if not territory(w,a):return
+    lv=lv or max(1,_feat_level(w,a,'水'))
+    if not _near_people(w,a['x'],a['y'],6+lv*3):return
+    if r.random()>(.08+.08*lv):return
     W.do_disaster(w,'洪水',d)
-    note(w,f'{a["kind"]}兴风作浪，引来一场大水。')
+    msg=f'{a["kind"]}兴风作浪，引来一场大水，村人跪倒在地，只当是神降下的天罚。'
+    _awe(w,msg,_near_people(w,a['x'],a['y'],14+lv*2))
 
 
-def _thunder_strike(w,a,d,r):
-    """雷系三阶及以上：落雷——远程击杀附近身怀特性的生灵并夺走其特性。"""
+def _thunder_strike(w,a,d,r,lv=None):
+    """雷系：落雷——远程击杀附近身怀特性的生灵并夺走其特性；份数越多射程越远。"""
     z=w['wild']
+    lv=lv or max(1,_feat_level(w,a,'雷'))
+    reach=2+lv*2
     targets=[b for b in z['animals'] if b.get('species') and b['id']!=a['id']
-             and b.get('pack')!=a.get('pack') and distance(a,b)<=8]
+             and b.get('pack')!=a.get('pack') and distance(a,b)<=reach]
     if not targets:
         targets=[{'x':p['x'],'y':p['y'],'id':p['id'],'_person':p} for p in W.alive_people(w)
-                 if not p.get('avatar') and p['id'] in z['spirits'].values() and distance(a,p)<=8]
-    if not targets or r.random()>=0.6:return
+                 if not p.get('avatar') and p['id'] in z['spirits'].values() and distance(a,p)<=reach]
+    if lv<3:targets=[t for t in targets if not t.get('_person')]
+    if not targets or r.random()>(.12+.08*lv):return
     t=r.choice(targets)
     W.add_fx(w,'闪电',tile=[t['x'],t['y']],life=8)
     if t.get('_person'):
         p=t['_person']
         p['beastKiller']=a['id']
         W.kill(w,p,d,'被雷电劈中',r)
-        note(w,f'一道落雷劈下——{a["kind"]}借雷电击杀了{p["name"]}，夺走了TA身上的特性。')
+        msg=f'一道落雷劈下——{a["kind"]}借雷电击杀了{p["name"]}，夺走了TA身上的特性，旁人只当是神明显灵。'
     else:
         old_kind=t['kind']
         bite(w,a,t)
-        note(w,f'一道落雷劈下——{a["kind"]}借雷电击杀{old_kind}，夺得它的特性。')
+        msg=f'一道落雷劈下——{a["kind"]}借雷电击杀{old_kind}，夺得它的特性，远近都说是神迹。'
+    _awe(w,msg,_near_people(w,t['x'],t['y'],8))
 
 
 def beast_feats(w,d,beasts,r):
-    """超凡兽的元素本事：让兽不只是数值，也能像神迹一样改变世界。"""
+    """超凡兽的元素本事：按对应元素份数（及领地内超出一阶）决定强弱，并让凡人误以为是神迹。"""
     z=w['wild']
+    cool=z.setdefault('featCool',{})
     for a in list(beasts):
-        if a['id'] not in {b['id'] for b in z['animals']}:continue
-        if a.get('strength',0)<3:continue
-        el=a.get('element')
-        if el=='土' and d%30==0:_earth_move(w,a,d,r)
-        elif el=='水' and d%60==0:_water_flood(w,a,d,r)
-        elif el=='雷' and d%60==30:_thunder_strike(w,a,d,r)
+        if not any(b['id']==a['id'] for b in z['animals']):continue
+        for el,fn,periods,cooldown,minlv in (('土',_earth_move,{1:120,2:90,3:60,4:45},50,1),
+                                              ('水',_water_flood,{2:90,3:60,4:45},150,2),
+                                              ('雷',_thunder_strike,{2:120,3:90,4:60},90,2)):
+            if el not in (a.get('activeElements') or []):continue
+            lv=_feat_level(w,a,el)
+            if lv<minlv:continue
+            p=periods[min(4,lv)]
+            if d%p:continue
+            if d<cool.get(el,0):continue
+            cool[el]=d+cooldown
+            fn(w,a,d,r,lv)
 
 
 def daily(w,d,busy,people):

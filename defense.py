@@ -8,11 +8,8 @@ def threats(w,d):
     z=w.get('wild',{})
     result=[]
     for a in z.get('animals',[]):
-        c=z.get('clans',{}).get(a.get('pack'),{})
         if a['id'] in z.get('raiders',[]) or (a.get('vengeance') and a.get('until',0)>d):
             result.append(a)
-        elif c.get('war') and c.get('relations',{}).get('initiator')!='人族':
-            if abs(a['x']-W.camp(w)[0])+abs(a['y']-W.camp(w)[1])<=12:result.append(a)
     return result
 
 def move(w,p,goal):
@@ -35,7 +32,7 @@ def protect(w,p):
     return p
 
 def shoot(w,p,a,d,rng):
-    import wild,incarnation,beastfolk
+    import wild
     z=w['wild']
     bow=p['militia']=='弓箭手'
     if d<p.get('reload',0) or distance(a,p)>(8 if bow else 5):return
@@ -44,18 +41,17 @@ def shoot(w,p,a,d,rng):
         if not z.get('spears'):return
         z['spears']-=1
     p['reload']=d+(4 if bow else 3)
+    from ecology import eff_strength
+    eff=eff_strength(w,a)
     W.add_fx(w,'箭' if bow else '矛',tile=[p['x'],p['y'],a['x'],a['y']],life=9)
-    if rng.random()>(.36 if bow else .42)/max(1,a['strength']**.5):return
+    if rng.random()>(.36 if bow else .42)/max(1,eff**.5):return
     a['hp']-=1
     if a['hp']>0:return
     W.add_fx(w,'击杀',tile=[a['x'],a['y']],life=10)
-    incarnation.death(w,a)
     z['animals'].remove(a)
     if a['id'] in z['raiders']:z['raiders'].remove(a['id'])
     if not z['raiders'] and 'victim' in z:z.update(truce=d+300,losses={})
-    beastfolk.harm(w,a,p,True)
-    if z.get('sealHunt'):incarnation.seal(w,a['id'])
-    else:wild.transfer(w,a['id'],p)
+    wild.transfer(w,a['id'],p)
     p['defeats']=p.get('defeats',0)+1
     W.add_notice(w,'history',p['name']+'以'+('弓箭' if bow else '木矛')+'击杀了来袭的'+a['kind']+'。')
 

@@ -748,7 +748,6 @@ function cardHtml(p) {
   const job = p.job || '无业';
   const tags = elements(p.id).map(t=>'<span class="tag gold">'+t+'</span>');
   if(p.militia)tags.push('<span class="tag gold">'+esc(p.militia)+' · 击杀 '+p.defeats+'</span>');
-  if(p.beastLore?.length)tags.push('<span class="tag teal">兽族传授 · '+esc(p.beastLore.join('、'))+'</span>');
   if(p.meatDays>30)tags.push('<span class="tag sick">营养不良 · '+p.meatDays+' 日无肉</span>');
   if(p.mandate)tags.push('<span class="tag gold">'+esc(p.mandate)+'</span>');
   if(p.madUntil>S.day)tags.push('<span class="tag sick">疯乱 · 剩余 '+(p.madUntil-S.day)+' 日</span>');
@@ -2390,7 +2389,7 @@ function showCtx(e, tx, ty) {
       (p.twists.length?button('release','归还本心',p.id):''):
       button('actResurrect','复活'+price(30),p.id));
   }else if(animal){
-    menu.innerHTML=button('animalInfo',esc(animal.kind)+' · 查看',animal.id)+button('packs','山海兽谱');
+    menu.innerHTML=button('animalInfo',esc(animal.kind)+' · 查看',animal.id);
   }else{
     menu.innerHTML=group('地貌',SHAPES.map(k=>button('shapeHere',k+price(COST_SHAPE[k]),k)).join(''))+
       group('自然',button('ctxRain','甘霖 · 全村'+price(10))+button('ctxHarvest','丰收 · 全村'+price(12))+button('ore','矿脉'+price(10)))+
@@ -2765,17 +2764,7 @@ Object.assign(ACTIONS,{
   async archive(){
     if(S.speed)applyState(await post('speed',{value:0}));
     const r=await post('archive');
-    const records=(r.accounts||[]).slice().reverse();
-    const tales=records.map(e=>{
-      if(!e.versions)return '<p class="them">第 '+e.day+' 日 · '+esc(e.text)+'</p>';
-      const side=(key,label)=>{
-        const chain=e.versions[key];
-        return '<section><b>'+label+'</b>'+chain.map((v,i)=>'<p><small>'+(i?'第 '+v.day+' 日':'初记')+'</small><br>'+esc(v.text)+'</p>').join('')+'</section>'
-      };
-      const changed=Object.values(e.versions).some(v=>v.length>1);
-      return '<details class="council parallel"><summary>第 '+e.day+' 日　'+esc(e.kind)+' · '+esc(e.clan)+(changed?'　✦ 异文':'')+'</summary><p>神明所见　'+esc(e.fact)+'</p><div>'+side('human','河湾记载')+side('beast','兽族传述')+'</div></details>'
-    }).join('');
-    const compare=records.length?'<details class="records"><summary>'+(S.visit?'河湾口传':'两族对读')+' · '+records.length+'</summary>'+tales+'</details>':'';
+    const compare='';
     const items=r.items.reverse(), heroes=items.filter(n=>n.kind==='人物');
     const rows=heroes.map(n=>{
       const p=citizen(n.pid);
@@ -3258,30 +3247,6 @@ Object.assign(ACTIONS,{
      '</div>');
    panel('特别关注',rows.join('')||'注视一位居民，即可在这里找到对方。','点击画像查看人物')
  },
- relics(){
-  pauseWorld();
-  const z=S.wild, items=Object.entries(z.spirits), live=S.people.filter(p=>p.alive);
-  const options=live.map(p=>`<option value="${esc(p.id)}">${esc(p.name)} · ${p.pathElement||'未定系'}</option>`).join('');
-  const graves=S.people.filter(p=>!p.alive&&items.some(([,v])=>v===p.id));
-  const boxes=[...new Set(items.map(([,v])=>v).filter(v=>v?.startsWith('vault:')))];
-  const overview='<h3>元素守恒 · 共 '+Object.keys(z.spirits).length+' 份</h3><p>同系 1 / 3 / 5 份升阶。每份让祷告多停留两日，关注者仍然优先。</p>'+[...'火水风土雷'].map((k,i)=>{
- const entries=Object.entries(z.spirits).filter(([id])=>id.startsWith(k));
- const people=S.people.filter(p=>entries.some(([,v])=>p.id===v));
- const wild=entries.filter(([,v])=>z.animals.some(a=>a.id===v)).length;
- return '<p><b>'+k+' · 野外 '+wild+'/'+entries.length+'</b>　'+['生火 → 冶炼 → 火海','引水增粮 → 润泽 → 唤雨','御风 → 疾行 → 飞行','岩甲 → 采矿筑山 → 点石成金','电能 → 短距闪现 → 长距闪现'][i]+'<br>'+people.map(p=>esc(p.name)+(p.alive?'':'（随葬）')+' × '+entries.filter(([,v])=>v===p.id).length).join('、')+'</p>'
- }).join('')+'';
-  panel('超凡 · 遗匣',overview+`<p>时间会磨损意志，却不会磨损超凡。分开承接会撕裂残志。无人知晓匣中还剩多少旧念。</p>
-  <h3>随葬特性</h3>${graves.map(p=>`<button class="path" data-act="relicGrave" data-id="${esc(p.id)}">封存 · ${esc(p.name)}（${items.filter(([,v])=>v===p.id).length} 份）</button>`).join('')||'暂无'}
-  <h3>封存中的遗匣</h3>${boxes.map((v,i)=>`<fieldset><legend>遗匣 ${i+1} · ${z.sealedDay?.[v]!=null?'已封存 '+(S.day-z.sealedDay[v])+' 日':'年代不详'}</legend>
-  ${items.filter(([,o])=>o===v).map(([k])=>`<label><input type="checkbox" value="${esc(k)}" checked> ${esc(k)}　</label>`).join('')}
-  <p><select>${options}</select></p><button class="path" data-act="relicOpen" data-id="${esc(v)}">将勾选的特性交给此人</button></fieldset>`).join('')||'尚无遗匣。可封存随葬特性。'}`,'一年六十日 · 启封后立即吸收')
- },
- relicGrave(el){story('relic',{mode:'grave',owner:el.dataset.id},ACTIONS.relics)},
- relicOpen(el){
-  const box=el.closest('fieldset'),keys=[...box.querySelectorAll('input:checked')].map(e=>e.value);
-  if(!keys.length)return toast('请勾选特性');
-  story('relic',{mode:'open',owner:el.dataset.id,target:box.querySelector('select').value,keys},ACTIONS.relics)
- },
  ledger(){
  pauseWorld();const z=S.wild;
  const a=S.legacy;
@@ -3292,38 +3257,8 @@ Object.assign(ACTIONS,{
  return '<div class="stockline">'+stockNames[i]+' '+n+'<svg viewBox="0 0 210 34" width="210"><polyline points="'+line+'" stroke="#936027" stroke-width="2" fill="none"/></svg>'+min+' – '+max+'</div>'
  }).join('')+'<p>圈养羊 '+z.herd+' · 野外动物 '+z.animals.length+' · '+['口耳相传','刻字记事','书馆传习'][z.script]+'</p><h3>兽群与村庄</h3><p>金 '+z.gold+' · '+(z.bows?'已制铁弩，可对空':'尚无铁弩，无法狩猎飞兽')+' · 木矛 '+(z.spears||0)+' · 围攻者 '+z.raiders.length+'</p><p>每人每十日需一份肉，超过三十日缺肉会减产，患病时死亡风险加倍。</p>'+(z.lesson?'<p>第 '+z.lesson.day+' 日的教训 · '+esc(z.lesson.text)+'</p>':'')+z.animals.filter(a=>a.strength>1).sort((a,b)=>b.strength-a.strength).slice(0,8).map(a=>'<div>'+esc(a.kind)+' · '+a.strength+' 份 · ('+a.x+', '+a.y+')</div>').join('')+z.log.slice(-12).reverse().map(([d,m])=>'<div>第 '+d+' 日　'+esc(m)+'</div>').join(''),'第 '+(z.trend[0]?.[0]||S.day)+' – '+S.day+' 日 · 各项独立刻度')
  },
- packs(){
-   pauseWorld();
-   const z=S.wild, clans=z.clans||{};
-   const info={水:'共疗 · 每季为受伤同族恢复一点生命；族人引水增粮、润泽病患、高阶唤雨',火:'合猎 · 五格内有同族时伤害增加一点',风:'巡游 · 追猎时多走一步',土:'筑巢 · 兽群争斗时减伤一点，至少受到一点伤害',雷:'疾袭 · 主动出击时胜算提高'};
-   const records=Object.entries(clans).filter(([,c])=>c.name).sort((a,b)=>Number(!!b[1].war)-Number(!!a[1].war)).map(([id,c])=>{
-     const kin=z.animals.filter(a=>a.pack===id), chief=kin.find(a=>a.id===c.chief), m=chief?.mind;
-     const state=!kin.length?'消亡':c.war?'交战':c.peace>S.day?'休战':c.policy;
-     const rel=c.relations, clamp=n=>Math.max(-10,Math.min(10,n));
-     const ties=!rel?.known?'未相遇 · 双方尚不知晓彼此':(rel.first?'第 '+rel.first+' 日初遇':'往来始于旧历')+
-       '　河湾对本部 '+clamp(rel.human+rel.humanBias)+'　本部对河湾 '+clamp(c.trust+rel.beastBias)+
-       '<br>传述影响　河湾 '+rel.humanBias+' · 本部 '+rel.beastBias+'　通使 '+rel.envoys+' 次'+
-       (c.war?'　'+esc(rel.initiator||'兽族')+'先宣战':c.peace>S.day?'　休战至第 '+c.peace+' 日':rel.pact>S.day?'　盟约至第 '+rel.pact+' 日':'');
-     const portrait=m?['好奇','亲和','勇气'].map((t,i)=>t+' '+m.born[i]+' → '+m.traits[i]).join('　'):'';
-     const history=c.memory.slice().reverse().map(([d,t])=>'<p>第 '+d+' 日　'+esc(t)+'</p>').join('');
-     return '<details class="council" '+(c.war?'open':'')+'><summary>'+esc(c.name)+'　'+esc(c.path)+' · '+esc(state)+'　'+kin.length+' 只</summary>'+
-       '<p>族地 ('+c.home.join(', ')+')　'+['营地','粮仓','议事厅','传习所'][c.level]+'　储肉 '+c.stores+'　木材 '+c.timber+'</p>'+
-       '<p>开智 '+kin.filter(a=>a.mind).length+' 位　主持者 '+esc(m?.name||'暂缺')+'　'+portrait+'</p>'+
-       '<p>'+ties+'</p><p>'+['尚未通言','手势往来','能互致问候'][c.words]+'　成交 '+c.deals+' 次　'+(c.craft?'已学储粮':'')+'</p>'+
-       '<p>'+esc(c.reason)+'</p>'+history+'</details>'
-   });
-   const rows=Object.entries(info).map(([k,v])=>{
-     const kin=z.animals.filter(a=>a.species&&a.id.startsWith(k));
-     const groups=[...new Set(kin.map(a=>a.pack))].map(id=>{
-       const c=clans[id], members=kin.filter(a=>a.pack===id);
-       return '<p>'+esc(members[0].species)+' · 第 '+(Number(id.slice(members[0].species.length))+1)+' 群　'+members.length+' 只　'+(members.length<2?'独行':(c?.days||0)+' 日共居')+'　'+(c?.arts.map(t=>info[t].split(' ')[0]).join('、')||'尚在摸索')+'</p>'
-     });
-     return '<article class="missive"><b>'+k+'　'+v+'</b>'+ (groups.join('')||'<p>已无族群</p>')+'</article>'
-   });
-   panel('山海兽谱',(records.join('')||'<p>还没有兽族开智。共同生活、聚合与受伤都可能促成觉醒。</p>')+'<h3>五系技艺</h3>'+rows.join(''),'展开族名查看经历与选择 · 金旗为族地，青旗表示友好，红旗表示交战')
- },
  moreWorld(){
- pauseWorld();panel('万象','<div class="realm">'+[['roster','众生'],['civ','文明'],['packs','兽族'],['ledger','资源'],['relics','超凡'],['settings','设置']].map(([act,label])=>'<button data-act="'+act+'">'+label+'</button>').join('')+'</div>')
+ pauseWorld();panel('万象','<div class="realm">'+[['roster','众生'],['civ','文明'],['ledger','资源'],['settings','设置']].map(([act,label])=>'<button data-act="'+act+'">'+label+'</button>').join('')+'</div>')
  },
  skip(){if(S.journey)return post('speed',{value:0}).then(applyState).catch(()=>{});panel('暂离人间',choices([10,50,100].map(n=>[n,'离去 '+n+' 年','关注者遇险时提前返回']),'away'))
  },

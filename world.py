@@ -1495,11 +1495,6 @@ def apply_twist(w, a, b, layer, d, auto_answer=True):
 
 
 def do_resurrect(w, p, d):
-    if 'inner' in w:
-        for t in w['inner']['traces']:
-            if t['host']==p['id']:t['state']='latent'
-        import incarnation
-        incarnation.resolve(w,p)
     p['alive'] = True
     link_resident(w,p)
     p['died_day'] = None

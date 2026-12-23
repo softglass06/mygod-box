@@ -168,9 +168,14 @@ class Ecology(unittest.TestCase):
         for uid in ['水2','水3']:E.bite(self.w,a,self.beast(uid))
         self.assertEqual(a['strength'],3)
         a.update(x=self.a['x']+2,y=self.a['y'])
+        # 水兽须在自己的领地（近水）才能兴风作浪
+        for dx in range(-3,4):
+            for dy in range(-3,4):
+                if abs(dx)+abs(dy)<=3 and (dx or dy):W._tiles(self.w)[int(a['y'])+dy][int(a['x'])+dx]=1
+        self.assertTrue(E.territory(self.w,a))
         self.w['weather']['flood_until']=0
         stock=self.w['stockpile']
-        E._water_flood(self.w,a,60,random.Random(1))
+        E._water_flood(self.w,a,60,random.Random(1),lv=2)
         self.assertGreater(self.w['weather']['flood_until'],60)
         self.assertLess(self.w['stockpile'],stock)
         self.assertTrue(any('大水' in m[1] for m in self.z['log']))
@@ -188,6 +193,48 @@ class Ecology(unittest.TestCase):
         self.assertEqual(a['strength'],4)
         self.assertEqual(len(self.z['spirits']),before)
         self.assertTrue(any('落雷' in m[1] for m in self.z['log']))
+
+    def test_third_element_becomes_dormant(self):
+        a=self.beast('火1')
+        for uid in ['火2','火3']:E.bite(self.w,a,self.beast(uid))
+        self.assertEqual(a['strength'],3)
+        E.bite(self.w,a,self.beast('风1'))
+        self.assertEqual(sorted(a['activeElements']),['火','风'])
+        E.bite(self.w,a,self.beast('雷1'))
+        # 只走两条路径：火3 + 风1 在修，雷1 沉寂，不计力量与形态
+        self.assertEqual(sorted(a['activeElements']),['火','风'])
+        self.assertEqual(a['strength'],4)
+        self.assertEqual(a['dormant'],1)
+        self.assertEqual(a['kind'],'赤焰火狐')
+
+    def test_territory_and_scaled_feats(self):
+        water=self.beast('水1')
+        for dx in range(-3,4):
+            for dy in range(-3,4):
+                if abs(dx)+abs(dy)<=3 and (dx or dy):W._tiles(self.w)[int(water['y'])+dy][int(water['x'])+dx]=1
+        self.assertTrue(E.territory(self.w,water))
+        self.assertEqual(E.eff_strength(self.w,water),water['strength']+2)
+        self.assertEqual(E._feat_level(self.w,water,'水'),2)  # 1份在领地内超出一阶 → 1+1=2
+        for uid in ['水2','水3']:E.bite(self.w,water,self.beast(uid))
+        self.assertEqual(E._feat_level(self.w,water,'水'),3)  # 3份=2阶，领地内再超出一阶 → 3
+        wind=self.beast('风1')
+        self.assertFalse(E.territory(self.w,wind))
+        wx,wy=int(wind['x']),int(wind['y'])
+        for i,(dx,dy) in enumerate(((1,0),(0,1),(-1,0))):W._tiles(self.w)[wy+dy][wx+dx]=9
+        self.assertTrue(E.territory(self.w,wind),'风系靠近高山应得到增强')
+
+    def test_beast_feat_is_taken_as_miracle(self):
+        a=self.beast('土1')
+        for uid in ['土2','土3']:E.bite(self.w,a,self.beast(uid))
+        cx,cy=60,24
+        for i in range(-5,6):
+            for j in range(-5,6):W._tiles(self.w)[cy+j][cx+i]=0
+        a.update(x=cx,y=cy)
+        self.a.update(x=cx+2,y=cy)
+        before=self.a['memory'][-1]['text'] if self.a['memory'] else ''
+        E._earth_move(self.w,a,90,random.Random(4),lv=2)
+        self.assertIn('神迹',self.a['memory'][-1]['text'])
+        self.assertNotEqual(before,self.a['memory'][-1]['text'])
 
     def test_real_lesson(self):
         self.take('火1',self.a)

@@ -362,8 +362,7 @@ def handle(game,action,b):
     if action in ('archive','journal','talk') and w['speed']:
         game.set_speed({'value':0})
     if action=='archive':
-        import chronicles
-        return {'accounts':chronicles.copies(w),'items':w.get('archive',[]) if not w.get('visit') else
+        return {'accounts':[],'items':w.get('archive',[]) if not w.get('visit') else
                 [x for x in w.get('archive',[]) if x['kind'] in ('history','faith')]}
     if action=='enter':
         enter(w,b)

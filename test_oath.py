@@ -1083,27 +1083,6 @@ class TestWaterAndFlying(OathBase):
         self.assertEqual(w['weather']['drought_until'], 0)
         self.assertTrue(any('引水成雨' in msg for _, msg in z['log'][-3:]))
 
-    def test_flying_clan_member_moves(self):
-        import beastfolk, ecology as E
-        g, w = self.start()
-        z = w['wild']
-        import wild as wild_mod
-        wild_mod.init(w)
-        a = next(x for x in z['animals'] if x['id'] == '风1')
-        a.update(x=40, y=10, hp=2)
-        key = a.get('pack') or '风狼0'
-        a['pack'] = key
-        z.setdefault('clans', {})[key] = {'name': '风狼·测试部', 'home': [40, 10], 'memory': [], 'stores': 5,
-                           'timber': 1, 'trust': 0, 'loss': 0, 'words': 0, 'war': False,
-                           'peace': 0, 'deals': 0, 'craft': '', 'contact': None, 'chief': '风1',
-                           'level': 0, 'policy': '守土', 'reason': '', 'path': '守土', 'days': 0,
-                           'arts': []}
-        start = (a['x'], a['y'])
-        for d in (60, 63, 66):
-            beastfolk.step(w, [a], d, random.Random(d))
-        self.assertNotEqual((a['x'], a['y']), start, '开智族地里的飞行成员应在族地附近巡飞')
-        self.assertLessEqual(abs(a['x'] - 40), 12)
-        self.assertLessEqual(abs(a['y'] - 10), 10)
 
 
 class TestProtectionAndAbsence(OathBase):
