@@ -11,14 +11,54 @@ def note(w,msg,p=None):
 def distance(a,b):
     return abs(a['x']-b['x'])+abs(a['y']-b['y'])
 
+# 物种与形态：基础兽分走兽与飞禽（元素决定能力倾向，不等于会飞）。
+# flying 只表示“会飞的物种/形态”，与名字、立绘一致；五份聚合后成为顶点形态。
+SPECIES = {
+    '火狐': dict(element='火', flying=False, giant='赤焰火狐', apex='火凤凰', apex_flying=True),
+    '火鸟': dict(element='火', flying=True, giant='赤羽火鸟', apex='火凤凰', apex_flying=True),
+    '风狼': dict(element='风', flying=False, giant='巨风狼', apex='裂空风龙', apex_flying=True),
+    '风鸟': dict(element='风', flying=True, giant='青羽风鸟', apex='风隼', apex_flying=True),
+    '水鹿': dict(element='水', flying=False, giant='巨水鹿', apex='渊海巨鲸', apex_flying=True),
+    '水鹭': dict(element='水', flying=True, giant='白羽水鹭', apex='渊海巨鲸', apex_flying=True),
+    '岩羊': dict(element='土', flying=False, giant='巨岩羊', apex='磐岳巨兽', apex_flying=False),
+    '土枭': dict(element='土', flying=True, giant='巨土枭', apex='岩羽巨枭', apex_flying=True),
+    '雷狼': dict(element='雷', flying=False, giant='巨雷狼', apex='雷鹏', apex_flying=True),
+    '雷鸟': dict(element='雷', flying=True, giant='紫羽雷鸟', apex='雷鹏', apex_flying=True),
+}
+BASE_SPECIES = {'火': ('火狐', '火鸟'), '风': ('风狼', '风鸟'), '水': ('水鹿', '水鹭'),
+                '土': ('岩羊', '土枭'), '雷': ('雷狼', '雷鸟')}
+MIXED_APEX = {'风雷': '风雷隼'}      # 风+雷同躯聚合到五份：混血顶点
+
+
+def base_species(element, index):
+    """第 index 份（从 1 起）元素兽的基础物种：每四只里有一只是飞禽，其余为走兽。"""
+    ground, air = BASE_SPECIES.get(element, ('风狼', '风鸟'))
+    return air if index % 4 == 0 else ground
+
+
+def species_form(species, n, types):
+    """由物种、特性份数与元素种类算出当前形态名与是否会飞。"""
+    meta = SPECIES.get(species) or SPECIES.get('风狼')
+    mixed = {k for k, v in types.items() if v > 0}
+    if n >= 5:
+        for combo, name in MIXED_APEX.items():
+            if set(combo) <= mixed:
+                return name, True
+        return meta['apex'], bool(meta['apex_flying'])
+    if n >= 3:
+        return meta['giant'], bool(meta['flying'])
+    return species, bool(meta['flying'])
+
+
 def adapt(z,a):
     types=Counter(k[0] for k,v in z['spirits'].items() if v==a['id'])
     if not types:return
     element=max(types,key=lambda k:(types[k],k==a['id'][0]))
     n=sum(types.values())
-    flying=element in '风雷' or n>=5
+    species=a.get('species') or a.get('kind') or '风狼'
+    kind,flying=species_form(species,n,types)
     hp=(2 if flying else 4)+min(n-1,4)
-    a.update(element=element,flying=flying,maxHp=hp,hp=hp,strength=n)
+    a.update(element=element,flying=flying,maxHp=hp,hp=hp,strength=n,kind=kind)
     a.setdefault('pack',a['species']+str((int(a['id'][1:])-1)//6))
 
 def preference(w,a,x,y):
@@ -98,6 +138,12 @@ def setup(w):
     r.shuffle(beasts)
     cols=max(1,round((len(beasts)*width/height)**.5))
     rows=max(1,(len(beasts)+cols-1)//cols)
+    # 族群按物种、按元素编号稳定分组（每 6 只一群），打乱只影响落点。
+    per_species=Counter()
+    for a in sorted(beasts,key=lambda q:(q['id'][0],int(q['id'][1:]))):
+        a['species']=a.get('species') or a['kind']
+        per_species[a['species']]+=1
+        a['pack']=a['species']+str((per_species[a['species']]-1)//6)
     for i,a in enumerate(beasts):
         x=int((i%cols+r.uniform(.16,.84))*width/cols)
         y=int((i//cols+r.uniform(.16,.84))*height/rows)
@@ -106,7 +152,7 @@ def setup(w):
             x=r.randrange(width)
             y=r.randrange(height)
         if not W.walkable(w,x,y):x,y=W.nearest_walkable(w,x,y) or W.camp(w)
-        a.update(x=x,y=y,species=a['kind'],strength=1)
+        a.update(x=x,y=y,strength=1)
         adapt(z,a)
         habitat(w,a,r)
     for p in w['people']:
@@ -145,10 +191,6 @@ def evolve(w,a,old):
     I.resolve(w,a)
     if not a['flying'] and not W.walkable(w,a['x'],a['y']):
         a['x'],a['y']=W.nearest_walkable(w,a['x'],a['y']) or W.camp(w)
-    if count>=5:
-        a['flying']=True
-        a['kind']='巨鸟' if a['id'][0] in '风雷水' else '翼龙'
-    elif count>=3:a['kind']='巨型'+a['species']
     msg=f"{a['species']}聚合到{count}份特性，现为{a['kind']}。"
     z['chronicle'].append([w['day'],msg])
     note(w,msg)

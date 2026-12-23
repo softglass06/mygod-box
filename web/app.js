@@ -158,7 +158,17 @@ function applyState(s, opts = {}) {
   }
   const returningHome=!!S?.visit&&!s.visit;
   const cameBack=S?.journey&&!s.journey;
+  const prevAnimals=S?.wild?.animals;
   S = s;
+  if(prevAnimals&&s.wild?.animals){
+    const nowT=performance.now(),prev={};
+    for(const a of prevAnimals)if(a.id)prev[a.id]=a;
+    for(const a of s.wild.animals){
+      const o=prev[a.id];
+      if(o&&(o.x!==a.x||o.y!==a.y)&&Math.abs(o.x-a.x)+Math.abs(o.y-a.y)<=3)faunaAnim[a.id]={fx:o.x,fy:o.y,tx:a.x,ty:a.y,t0:nowT};
+      else if(o)delete faunaAnim[a.id];
+    }
+  }else faunaAnim={};
   if(cameBack&&s.returnNews){
     if(s.returnNews.era==='oath')setTimeout(()=>showReturnNews(s.returnNews),0);
     else if(!s.danger?.length)toast('已返回 · 经过 '+s.returnNews.days+' 日，人口从 '+s.returnNews.start+' 变为 '+s.returnNews.end);
@@ -610,6 +620,7 @@ function pushNotice(n) {
 }
 /* ------------------------------------------------------------------ 人物卡 */
 let selectedAnimal=null;
+let faunaAnim={};
 function animalAt(pt){
   return S.wild.animals.find(a=>Math.abs(pt.x-a.x*T-16)<=17 &&
     Math.abs(pt.y-a.y*T-(a.flying?2:16))<=(a.flying?21:16))
@@ -1344,11 +1355,11 @@ function faithDetail() {
   const info = S.oath || {};
   const bd = info.breakdown || (S.oath && S.oath.breakdown) || {};
   const rates = info.rates || {};
-  const pb = rates.person_year_base != null ? rates.person_year_base : 1;
-  const pv = rates.person_year_devotion != null ? rates.person_year_devotion : 1;
+  const pb = rates.person_day_base != null ? rates.person_day_base : 0.15;
+  const pv = rates.person_day_devotion != null ? rates.person_day_devotion : 0.45;
   const pf = rates.child_factor != null ? rates.child_factor : 0.5;
-  const pa = rates.altar_year != null ? rates.altar_year : 0.5;
-  const ph = rates.hero_year != null ? rates.hero_year : 1;
+  const pa = rates.altar_day != null ? rates.altar_day : 0.22;
+  const ph = rates.hero_day != null ? rates.hero_day : 0.22;
   const row = (label, val, note) => `<div class="civ-row"><span class="civ-key">${label}</span><span><b>+${Number(val || 0).toFixed(3)}/日</b>${note ? ' · ' + note : ''}</span></div>`;
   openModal(`
     <div class="modal-head">
@@ -1356,9 +1367,9 @@ function faithDetail() {
       <button class="x" data-act="closeModal" aria-label="关闭">✕</button>
     </div>
     <p class="q-reason">眼下有 <b>${Number(S.faith || 0).toFixed(1)}</b> 点信仰。信仰来自活着的人公开表现出的虔诚、祭坛与英雄/高虔诚者；内心的怨恨不会立刻减少香火，却可能在别处发作。</p>
-    ${row('信众香火', bd.believers, `每人每年 ${pb}~${pb + pv} 点（按公开虔诚，孩子×${pf}）`)}
-    ${row('祭坛与神殿', bd.altars, `每座每年 +${pa}`)}
-    ${row('英雄与高虔诚者', bd.heroes, `每人每年 +${ph}`)}
+    ${row('信众香火', bd.believers, `每人每日 ${pb}~${Number(pb + pv).toFixed(2)} 点（按公开虔诚，孩子×${pf}）`)}
+    ${row('祭坛与神殿', bd.altars, `每座每日 +${pa}`)}
+    ${row('英雄与高虔诚者', bd.heroes, `每人每日 +${ph}`)}
     <p class="pv-cost">合计 <b>+${Number(bd.total || S.faithRate || 0).toFixed(2)}/日</b> · 上限 999</p>`, { kind: 'faith' });
 }
 function showCiv() {
@@ -3139,10 +3150,15 @@ function drawFauna(g,r){
  drawAnimals(g,r,z,animals)
 }
 function drawAnimals(g,r,z,animals,portrait=false){
+ const PAL={火:['#ffb36b','#b8421f'],水:['#8fe6ff','#2f6f95'],风:['#9df3cf','#2f7a63'],土:['#f2d79a','#8a6a3d'],雷:['#d9c1ff','#5a4490']};
  for(const a of animals){
-  const sheep=a.kind==='羊',deer=a.kind.includes('鹿'),magic=Object.values(z.spirits).includes(a.id);
-  const fur=sheep?'#f4edd3':deer?'#c49357':a.kind==='火狐'?'#e67437':magic?'#dffaff':'#717485';
-  g.save();g.translate(a.x*T,a.y*T);
+  const kind=a.kind||'',sheep=kind==='羊',deer=kind.includes('鹿'),magic=Object.values(z.spirits).includes(a.id);
+  const flying=!!a.flying,whale=kind.includes('鲸'),winged=flying&&!whale;
+  const fur=sheep?'#f4edd3':kind.includes('鹿')?'#c49357':kind.includes('狐')?'#e67437':kind.includes('风狼')?'#aab4c2':kind.includes('雷狼')?'#8f86b8':kind.includes('岩羊')?'#c2bbab':magic?'#dffaff':'#717485';
+  let ax=a.x,ay=a.y;
+  const an=a.id?faunaAnim[a.id]:null;
+  if(!portrait&&an){const k=Math.min(1,(performance.now()-an.t0)/420),e=k*k*(3-2*k);ax=an.fx+(an.tx-an.fx)*e;ay=an.fy+(an.ty-an.fy)*e;if(k>=1)delete faunaAnim[a.id]}
+  g.save();g.translate(ax*T,ay*T);
   if(!portrait && selectedAnimal===a.id){
     g.strokeStyle='#ffdf92';g.lineWidth=2;g.beginPath();g.arc(16,12,25,0,Math.PI*2);g.stroke()
   }
@@ -3154,30 +3170,47 @@ function drawAnimals(g,r,z,animals,portrait=false){
   if(!portrait&&!S.visit&&a.mind&&z.clans?.[a.pack]?.chief===a.id){
     g.save();g.font='bold 12px sans-serif';g.textAlign='center';g.lineWidth=3;
     g.strokeStyle='#182520';g.fillStyle='#ffe3a2';
-    const y=a.flying?-36:-18;
+    const y=flying?-36:-18;
     g.strokeText(a.mind.name,15,y);g.fillText(a.mind.name,15,y);g.restore()
   }
   if(a.hp<a.maxHp){r(4,-7,24,3,'#472625');r(4,-7,Math.ceil(24*a.hp/a.maxHp),3,'#df7554')}
   if(a.vengeance||z.raiders.includes(a.id)){r(14,-15,4,8,'#f34');r(14,-5,4,3,'#f34')}
-  if(a.flying){
-    const bird=a.kind==='巨鸟'||a.element==='风'||a.element==='雷',wing=bird?'#d6ecfb':'#4d7969',edge=bird?'#515687':'#28384a';
+  if(whale){
+    const pal=PAL[a.element]||PAL.水,big=a.strength>=5?1.55:1.15;
+    r(-8,22,48,7,'#16263544');g.translate(14,12);g.scale(big,big);g.translate(-14,-12);
+    g.translate(0,Math.sin(performance.now()/420+(a.id?a.id.length:0))*2);
+    r(-2,6,30,16,pal[1]);r(2,2,24,12,pal[0]);r(22,-2,10,12,pal[1]);r(4,18,18,5,pal[0]);
+    r(-8,8,8,5,pal[1]);r(-12,4,6,6,pal[1]);r(-12,14,6,5,pal[1]);
+    r(8,8,3,3,'#13202a');r(26,12,2,12,pal[0]);r(14,0,2,5,pal[0]);
+    if(magic){g.shadowBlur=12;g.shadowColor=pal[0];r(12,4,5,4,pal[0])}
+    g.restore();continue
+  }
+  if(winged){
+    const pal=PAL[a.element]||PAL.风,blue=a.kind==='巨鸟'||a.element==='风'||a.element==='雷';
+    const isBird=/鸟|隼|鹏|枭|凤凰/.test(kind);
+    const wing=isBird?pal[0]:(blue?'#d6ecfb':'#4d7969'),edge=isBird?pal[1]:(blue?'#515687':'#28384a');
     r(-5,21,45,7,'#16263550');g.translate(0,-14+Math.sin(performance.now()/300)*3);
     for(const side of [-1,1]){
       g.save();g.translate(12,13);g.scale(side,1);g.rotate(.35*Math.sin(performance.now()/180));
       for(let j=0;j<7;j++){r(j*5,-j*3,6,22-j,edge);r(j*5,-j*3,5,17-j,wing)}
       g.restore()
     }
-    r(5,2,15,29,edge);r(8,1,10,26,wing);r(9,-6,9,9,wing);r(11,-10,5,5,'#f3ab37');
-    if(!bird)for(let j=0;j<6;j++)r(10+j*2,26+j*4,7-j,5,edge);
+    r(5,2,15,29,edge);r(8,1,10,26,wing);r(9,-6,9,9,wing);r(11,-10,5,5,isBird?'#f3ab37':pal[0]);
+    if(!isBird)for(let j=0;j<6;j++)r(10+j*2,26+j*4,7-j,5,edge);
+    if(magic){g.shadowBlur=12;g.shadowColor=pal[0];r(12,6,6,5,pal[0])}
     g.restore();continue
   }
-  if(a.strength>=3)g.scale(1.4,1.4);
+  if(a.strength>=5)g.scale(1.55,1.55);else if(a.strength>=3)g.scale(1.4,1.4);
   if(magic){g.shadowBlur=12;g.shadowColor=({火:'#ff693a',水:'#66ecff',风:'#94ffaa',土:'#ffc858',雷:'#d59bff'})[a.id[0]];r(12,0,6,5,g.shadowColor)}
   r(4,23,24,4,'#14271855');r(7,17,3,8,'#493934');r(18,17,3,8,'#493934');
-  r(5,12,17,9,fur);r(19,8,8,9,sheep?'#65564b':fur);r(24,10,2,2,'#241e21');
+  r(5,12,17,9,fur);r(19,8,8,9,sheep||kind.includes('岩羊')?'#65564b':fur);r(24,10,2,2,'#241e21');
   r(18,5,3,4,fur);r(3,10,4,5,fur);
   if(deer){r(20,2,2,7,'#674735');r(16,4,5,2,'#674735');r(10,14,3,2,'#ffe9bf')}
-  else if(sheep)r(7,9,11,4,fur);else r(0,8,4,5,fur);
+  else if(sheep)r(7,9,11,4,fur);
+  else if(kind.includes('岩羊')){r(17,4,3,5,'#6f6657');r(22,4,3,5,'#6f6657');r(0,9,5,4,fur)}
+  else if(kind.includes('狐')){r(16,3,3,5,fur);r(21,3,3,5,fur);r(0,8,6,6,fur);r(2,13,4,3,'#f6d9b8')}
+  else if(kind.includes('狼')){r(17,3,3,5,fur);r(22,3,3,5,fur);r(1,10,4,4,fur);r(22,11,2,2,'#ffe9bf')}
+  else r(0,8,4,5,fur);
   g.restore()
  }
 }

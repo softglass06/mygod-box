@@ -53,8 +53,36 @@ class Ecology(unittest.TestCase):
             self.assertEqual(len({(int(a['x']>=width/2),int(a['y']>=width*.3)) for a in beasts}),4)
             self.assertTrue(all(W.walkable(w,a['x'],a['y']) for a in beasts))
 
+    def test_species_forms_and_flight(self):
+        wolf=self.beast('风1')
+        self.assertEqual(wolf['kind'],'风狼')
+        self.assertFalse(wolf['flying'],'风狼是走兽，不该因为风元素就飞成鸟')
+        bird=self.beast('风4')
+        self.assertEqual(bird['kind'],'风鸟')
+        self.assertTrue(bird['flying'])
+        self.assertEqual(self.beast('雷1')['kind'],'雷狼')
+        self.assertFalse(self.beast('雷1')['flying'])
+        self.assertTrue(self.beast('雷4')['flying'])
+        for uid in ['风2','风3']:E.bite(self.w,wolf,self.beast(uid))
+        self.assertEqual(wolf['kind'],'巨风狼')
+        self.assertFalse(wolf['flying'])
+        for uid in ['风4','风5']:E.bite(self.w,wolf,self.beast(uid))
+        self.assertEqual(wolf['kind'],'裂空风龙')
+        self.assertTrue(wolf['flying'])
+        kinds={a['kind'] for a in self.z['animals'] if a.get('species')}
+        for k in kinds:
+            if k.endswith('鸟') or k in ('土枭',):self.assertNotIn('狼',k)
+
+    def test_mixed_wind_thunder_apex(self):
+        a=self.beast('雷5')
+        self.assertEqual(a['kind'],'雷狼')
+        for uid in ['风1','风2','风3','风4']:E.bite(self.w,a,self.beast(uid))
+        self.assertEqual(a['strength'],5)
+        self.assertEqual(a['kind'],'风雷隼')
+        self.assertTrue(a['flying'])
+
     def test_evolve_and_air(self):
-        for e,kind in [('火','翼龙'),('风','巨鸟')]:
+        for e,kind in [('火','火凤凰'),('风','裂空风龙')]:
             a=self.beast(e+'1')
             for uid in [e+'2',e+'3',e+'4',e+'5']:E.bite(self.w,a,self.beast(uid))
             self.assertTrue(a['flying'])

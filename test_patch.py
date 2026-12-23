@@ -17,7 +17,7 @@ class Patch(unittest.TestCase):
         return next(a for a in self.z['animals'] if a['id']==key)
 
     def test_flight(self):
-        for k in ('风1','雷1'):
+        for k in ('风4','雷4'):
             a=self.beast(k)
             self.assertLess(a['hp'],self.beast('火1')['hp'])
             a.update(x=5,y=5)
@@ -27,8 +27,13 @@ class Patch(unittest.TestCase):
 
     def test_mixed(self):
         a=self.beast('火1')
+        self.assertEqual(a['kind'],'火狐')
         for k in ('雷1','雷2'):E.bite(self.w,a,self.beast(k))
+        self.assertEqual(a['kind'],'赤焰火狐')
+        self.assertFalse(a['flying'],'混了雷的火狐三阶仍是走兽，不会凭空长翅膀')
+        for k in ('雷3','雷4'):E.bite(self.w,a,self.beast(k))
         self.assertTrue(a['flying'])
+        self.assertEqual(a['kind'],'火凤凰')
         self.assertEqual(a['element'],'雷')
 
     def test_pack(self):

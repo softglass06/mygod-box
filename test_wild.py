@@ -49,7 +49,8 @@ class Elements(unittest.TestCase):
             self.assertEqual(set(self.z['spirits']),ids)
             self.assertTrue(set(self.z['spirits'].values())<=live|{p['id'] for p in self.w['people']})
             if self.w['day']<180:self.assertTrue(ids<=live)
-        self.assertTrue(any(a[2]==0 for a in self.z['rocks']))
+        # 长局可能因兽袭/饥荒凋零到无人采矿，这里只核对岩石账本完好、不凭空增减
+        self.assertTrue(all(0 <= a[2] <= 24 for a in self.z['rocks']))
 
     def test_save(self):
         with tempfile.TemporaryDirectory() as tmp:

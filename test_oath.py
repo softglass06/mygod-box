@@ -146,15 +146,15 @@ class TestOathWorld(OathBase):
     def test_faith_income_formula(self):
         g, w = self.start()
         bd = oath.faith_breakdown(w)
-        # 4 个成年人，公开虔诚 20：每人每年 1 + 1*0.2 = 1.2 点 → 0.02/日
-        self.assertAlmostEqual(bd['believers'], 0.08, places=4)
-        self.assertAlmostEqual(bd['total'], 0.08, places=4)
+        # 4 个成年人，公开虔诚 20：每人每日 0.15 + 0.45*0.2 = 0.24 点
+        self.assertAlmostEqual(bd['believers'], 0.96, places=4)
+        self.assertAlmostEqual(bd['total'], 0.96, places=4)
         world.advance_day(w)
-        self.assertAlmostEqual(w['faith_pool'], 30.08, places=2)
+        self.assertAlmostEqual(w['faith_pool'], 30.96, places=2)
         w['people'][0]['god']['public_devotion'] = 80.0
         bd2 = oath.faith_breakdown(w)
-        self.assertAlmostEqual(bd2['believers'], 0.08 - 0.02 + (1.0 + 0.8) / 60.0, places=4)
-        self.assertAlmostEqual(bd2['heroes'], 1.0 / 60.0, places=4)
+        self.assertAlmostEqual(bd2['believers'], 0.96 - 0.24 + (0.15 + 0.45 * 0.8), places=4)
+        self.assertAlmostEqual(bd2['heroes'], oath.FAITH_HERO_DAY, places=4)
         self.assertEqual(oath.snapshot_info(w)['breakdown']['total'], bd2['total'])
 
     def test_start_paused_and_new_prayer_auto_pauses(self):
@@ -245,8 +245,8 @@ class TestLovePrayer(OathBase):
         self.assertEqual(labels['twist_refuse'], '扭曲（绝情）')
         self.assertEqual(labels['refuse'], '不回应')
         self.assertEqual({o['key']: o['cost'] for o in ordered},
-                         {'grant_soft': 5, 'grant_force': 8, 'twist_elsewhere': 8,
-                          'twist_refuse': 6, 'grant_union': 9, 'grant_fated': 12, 'refuse': 0})
+                         {'grant_soft': 5, 'grant_force': 8, 'twist_elsewhere': 4,
+                          'twist_refuse': 3, 'grant_union': 9, 'grant_fated': 12, 'refuse': 0})
         for k in ('grant_soft', 'grant_force', 'twist_elsewhere', 'twist_refuse', 'refuse'):
             self.assertTrue(opts[k]['available'], k)
         # 人口不足 6 时，牵缘二阶/三阶暂未解锁（显示不可用与原因）
@@ -346,7 +346,7 @@ class TestLovePrayer(OathBase):
         pr = love_prayer(w)
         faith_before = w['faith_pool']
         res = self.respond(pr, 'twist_elsewhere')
-        self.assertEqual(w['faith_pool'], round(faith_before - 8, 2))
+        self.assertEqual(w['faith_pool'], round(faith_before - 4, 2))
         jiang, ye, wen, su = (world.by_id(w, pid) for pid in ('p1', 'p2', 'p3', 'p4'))
         # 叶蘅爱上苏砚（不是闻舟），没有和闻舟绑定
         self.assertGreaterEqual(ye['rel']['p4']['love'], 95.0)
@@ -386,19 +386,20 @@ class TestLovePrayer(OathBase):
         g, w = self.start()
         to_day9(w)
         pr = love_prayer(w)
-        w['faith_pool'] = 6.0
+        w['faith_pool'] = 3.0
         opts, ordered = self.options(pr)
-        self.assertTrue(opts['grant_soft']['available'])
+        self.assertFalse(opts['grant_soft']['available'])
+        self.assertIn('还差 2', opts['grant_soft']['reason'])
         self.assertTrue(opts['twist_refuse']['available'])
         self.assertTrue(opts['refuse']['available'])
         self.assertFalse(opts['grant_force']['available'])
         self.assertIn('信仰不足', opts['grant_force']['reason'])
-        self.assertIn('还差 2', opts['grant_force']['reason'])
+        self.assertIn('还差 5', opts['grant_force']['reason'])
         self.assertFalse(opts['twist_elsewhere']['available'])
-        self.assertIn('还差 2', opts['twist_elsewhere']['reason'])
+        self.assertIn('还差 1', opts['twist_elsewhere']['reason'])
         with self.assertRaises(Reject):
             self.respond(pr, 'grant_force')
-        self.assertEqual(w['faith_pool'], 6.0)
+        self.assertEqual(w['faith_pool'], 3.0)
         self.assertFalse(pr['answered'])
 
     def test_refuse_immediate_and_observation(self):
@@ -509,7 +510,7 @@ class TestOtherPrayers(OathBase):
         opts, ordered = self.options(pr)
         self.assertEqual([o['key'] for o in ordered],
                          ['grant', 'twist_transfer', 'twist_delay', 'grant_cure_all', 'grant_ward', 'refuse'])
-        self.assertEqual([o['cost'] for o in ordered][:3], [4, 6, 5])
+        self.assertEqual([o['cost'] for o in ordered][:3], [4, 4, 3])
         self.assertEqual(opts['grant_cure_all']['cost'], 7)
         self.assertEqual(opts['grant_ward']['cost'], 10)
         self.assertFalse(opts['grant_cure_all']['available'])
@@ -560,7 +561,7 @@ class TestOtherPrayers(OathBase):
         opts, ordered = self.options(pr)
         self.assertEqual([o['key'] for o in ordered],
                          ['grant', 'twist_flood', 'twist_greed', 'grant_granary', 'grant_golden', 'refuse'])
-        self.assertEqual([o['cost'] for o in ordered], [4, 8, 6, 7, 11, 0])
+        self.assertEqual([o['cost'] for o in ordered], [4, 5, 4, 7, 11, 0])
         # 同类求食：苏砚也在求食，应一并被回应
         p4 = world.by_id(w, 'p4')
         pr4 = world.start_prayer(w, p4, w['day'], random.Random(2), kind='food')
@@ -612,7 +613,7 @@ class TestOtherPrayers(OathBase):
         self.assertEqual(pr['request'], {'want': 'family'})
         opts, ordered = self.options(pr)
         self.assertEqual([o['key'] for o in ordered], ['grant', 'twist_one', 'refuse'])
-        self.assertEqual([o['cost'] for o in ordered], [3, 4, 0])
+        self.assertEqual([o['cost'] for o in ordered], [3, 2, 0])
         self.respond(pr, 'grant')
         self.assertEqual(w['ledger'][-1]['kind'], 'prayer_granted')
         # 孩子病重时 family 转成 heal 请求
@@ -1343,6 +1344,11 @@ class TestReactionAndMenus(OathBase):
             w['ledger'].append({'id': 900 + i, 'day': w['day'], 'kind': 'prayer_granted',
                                 'actor': 'god', 'requester': 'p3', 'targets': ['p3'],
                                 'authority': '牵缘', 'public': True, 'detail': {}, 'summary': 'x'})
+        # 光靠“求得多、被应允得多”不再算英雄：两次受惠只有 4 分
+        self.assertLess(oath.hero_merit(w, p), oath.HERO_MERIT)
+        self.assertIsNone(oath.check_hero(w, p))
+        # 再加上被神救过命的担当，才够“成大事”
+        p['saved_count'] = 1
         self.assertGreaterEqual(oath.hero_merit(w, p), oath.HERO_MERIT)
         hero = oath.check_hero(w, p)
         self.assertIsNotNone(hero)
@@ -1352,6 +1358,92 @@ class TestReactionAndMenus(OathBase):
         self.assertTrue(any(e['kind'] == 'hero' for e in w['world_events']))
         me = next(x for x in g.state()['people'] if x['name'] == '闻舟')
         self.assertTrue(me['hero'])
+
+
+class TestChildDialogue(OathBase):
+    """年龄档对话：0 岁婴儿不开口，孩童只用孩童的话题与台词，不再出现“老茧”。"""
+
+    def _child(self, w, years, name='草籽', sex='f', parents=None):
+        p = world._base_person('kid1', name, sex, w['day'] - int(years * world.YEAR_DAYS) - 5,
+                               74, '好奇', '孩子', '孩童', *world.camp(w))
+        p['family'] = 'kid1'
+        if parents:
+            p['parents'] = list(parents)
+        w['people'].append(p)
+        oath.init_person(w, p)
+        world.link_resident(w, p)
+        return p
+
+    def test_infant_cannot_talk(self):
+        g, w = self.start()
+        w['day'] = 20
+        self._child(w, 0.5)
+        enter_near(g)
+        r = g.handle('talk', {'id': 'kid1'})
+        self.assertIn('不会说话', r['line'])
+        self.assertEqual([c['key'] for c in r['choices']], ['greet', 'leave'])
+        for t in r['turns']:
+            self.assertNotIn('老茧', t['text'])
+        r = g.handle('talk', {'id': 'kid1', 'choice': 'greet'})
+        self.assertIn('草籽', r['line'])
+        self.assertIn('不会说话', r['line'])
+        self.assertEqual([c['key'] for c in r['choices']], ['leave'])
+        with self.assertRaises(Reject):
+            g.handle('talk', {'id': 'kid1', 'choice': 'ask_life'})
+        with self.assertRaises(Reject):
+            g.handle('talk', {'id': 'kid1', 'choice': 'menu:chat'})
+
+    def test_child_topics_fit_age(self):
+        g, w = self.start()
+        w['day'] = 20
+        self._child(w, 5, parents=['p1', 'p2'])
+        enter_near(g)
+        r = g.handle('talk', {'id': 'kid1'})
+        self.assertIn('小孩', r['line'])
+        r = g.handle('talk', {'id': 'kid1', 'choice': 'greet'})
+        keys = [c['key'] for c in r['choices']]
+        self.assertEqual(keys, ['ask_life', 'ask_family', 'ask_fear', 'leave'])
+        seen = [r['line']]
+        for topic in ('ask_life', 'ask_family', 'ask_fear'):
+            r = g.handle('talk', {'id': 'kid1', 'choice': topic})
+            seen += [t['text'] for t in r['turns']]
+            fk = [c['key'] for c in r['choices'] if c.get('kind') == 'followup']
+            self.assertTrue(fk and all(k.startswith('fu_kid_') for k in fk), (topic, fk))
+            r2 = g.handle('talk', {'id': 'kid1', 'choice': fk[0]})
+            seen += [t['text'] for t in r2['turns']]
+        blob = ' '.join(seen)
+        for adult in ('老茧', '姻缘', '过一辈子', '祭坛前'):
+            self.assertNotIn(adult, blob)
+        with self.assertRaises(Reject):
+            g.handle('talk', {'id': 'kid1', 'choice': 'ask_altar'})
+        with self.assertRaises(Reject):
+            g.handle('talk', {'id': 'kid1', 'choice': 'menu:power'})
+
+    def test_youth_and_teen_topics(self):
+        g, w = self.start()
+        w['day'] = 20
+        self._child(w, 10)
+        enter_near(g)
+        g.handle('talk', {'id': 'kid1', 'choice': 'greet'})
+        r = g.handle('talk', {'id': 'kid1', 'choice': 'menu:root'})
+        keys = [c['key'] for c in r['choices']]
+        self.assertIn('ask_god', keys)
+        r = g.handle('talk', {'id': 'kid1', 'choice': 'ask_god'})
+        text = ' '.join(t['text'] for t in r['turns'] if t['who'] == 'npc')
+        self.assertIn('神', text)
+        self.assertNotIn('老茧', text)
+        r = g.handle('talk', {'id': 'kid1', 'choice': 'fu_kid_more'})
+        self.assertTrue(r['turns'])
+
+    def test_minor_never_gets_ai_payload(self):
+        g, w = self.start()
+        w['day'] = 20
+        kid = self._child(w, 10)
+        kid['watched'] = True
+        enter_near(g)
+        g.handle('talk', {'id': 'kid1', 'choice': 'greet'})
+        r = g.handle('talk', {'id': 'kid1', 'choice': 'ask_life'})
+        self.assertNotIn('_ai_payload', r)
 
 
 class TestPlot(OathBase):

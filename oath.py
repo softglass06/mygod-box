@@ -52,12 +52,13 @@ POP_ENLIGHTEN2 = 14     # 「启迪」升到二阶
 POP_CALAMITY2 = 20      # 「灾劫」升到二阶
 LEVEL_NAMES = {1: '一阶', 2: '二阶', 3: '三阶'}
 
-# 香火（信仰）收入：每人每年约 1~2 点（公开虔诚 20→1.2/年，100→2.0/年）
-FAITH_BASE_YEAR = 1.0
-FAITH_DEVOTION_YEAR = 1.0
+# 香火（信仰）收入：每人每日 0.15~0.60 点（公开虔诚 20→0.24/日，100→0.60/日）。
+# 比设计文档的 0.2~0.8/日 略低：逼着神取舍，不能什么愿望都满足。
+FAITH_BASE_DAY = 0.15
+FAITH_DEVOTION_DAY = 0.45
 FAITH_CHILD_FACTOR = 0.5
-FAITH_ALTAR_YEAR = 0.5
-FAITH_HERO_YEAR = 1.0
+FAITH_ALTAR_DAY = 0.22
+FAITH_HERO_DAY = 0.22
 
 # 自然灾难：并非神所为，却会被凡人记在神头上
 NATURAL_DISASTER_START = 45
@@ -70,7 +71,7 @@ _ATTITUDE_KEYS = tuple(GOD_DEFAULTS)
 WANT_PAIN = {'heal': 68, 'release_twist': 60, 'grief': 62, 'food': 55, 'love': 44,
              'punish': 40, 'rain': 36, 'family': 38, 'accuse': 50, 'guidance': 25,
              'peace': 18, 'thanks': 12}
-HERO_MERIT = 5          #  “成大事”累计到这个分数，有领袖器量的人会成为英雄
+HERO_MERIT = 6          #  “成大事”累计到这个分数，有领袖器量的人会成为英雄
 
 _REFUSE = {'key': 'refuse', 'label': '不回应', 'cost': 0, 'authority': None,
            'hint': '不作回应。这份祈愿会就此了结，也会被记入你的神迹簿。',
@@ -256,13 +257,13 @@ def faith_breakdown(w):
     for p in population(w):
         g = p.get('god') or GOD_DEFAULTS
         pd = float(g.get('public_devotion', 20.0))
-        share = (FAITH_BASE_YEAR + FAITH_DEVOTION_YEAR * pd / 100.0) / W.YEAR_DAYS
+        share = FAITH_BASE_DAY + FAITH_DEVOTION_DAY * pd / 100.0
         if W.age_years(w, p) < 16:
             share *= FAITH_CHILD_FACTOR
         believers += share
         if p.get('hero') or pd >= 70:
-            heroes += FAITH_HERO_YEAR / W.YEAR_DAYS
-    altars = FAITH_ALTAR_YEAR * len(w.get('altars', [])) / W.YEAR_DAYS
+            heroes += FAITH_HERO_DAY
+    altars = FAITH_ALTAR_DAY * len(w.get('altars', []))
     total = round(believers + altars + heroes, 4)
     return {'believers': round(believers, 4), 'altars': round(altars, 4),
             'heroes': round(heroes, 4), 'total': total}
@@ -781,19 +782,19 @@ def prayer_options(w, pr):
                     (f'需要 8 点信仰。{tn}会离开{old["name"]}，走向{name}。' if old else f'需要 8 点信仰。{tn}会走向{name}。')),
         ]
         if third:
-            opts.append(_option(w, 'twist_elsewhere', '扭曲（移情）', 8, '牵缘',
+            opts.append(_option(w, 'twist_elsewhere', '扭曲（移情）', 4, '牵缘',
                                 f'让{tn}爱上{third["name"]}，{name}得不到所爱。',
-                                f'需要 8 点信仰。{tn}会爱上{third["name"]}，而不是{name}。',
+                                f'需要 4 点信仰。{tn}会爱上{third["name"]}，而不是{name}。',
                                 params={'third': third['id']}))
         else:
-            opt = _option(w, 'twist_elsewhere', '扭曲（移情）', 8, '牵缘',
+            opt = _option(w, 'twist_elsewhere', '扭曲（移情）', 4, '牵缘',
                           '把TA的心引向旁人。', '')
             opt['available'] = False
             opt['reason'] = '此处没有可移情的旁人。'
             opts.append(opt)
-        opts.append(_option(w, 'twist_refuse', '扭曲（绝情）', 6, '牵缘',
+        opts.append(_option(w, 'twist_refuse', '扭曲（绝情）', 3, '牵缘',
                             f'让{tn}憎恨{name}，见之便避。',
-                            f'需要 6 点信仰。{tn}会对{name}生出憎恨，再不愿靠近。'))
+                            f'需要 3 点信仰。{tn}会对{name}生出憎恨，再不愿靠近。'))
         # 牵缘二阶/三阶：正式结缘、天定良缘（人口增长后解锁，更强也更贵）
         if target.get('partner') == p['id']:
             union_hint = f'让{tn}与{name}的姻缘更牢不可破。'
@@ -817,12 +818,12 @@ def prayer_options(w, pr):
             _option(w, 'grant', '应允（治愈）', 4, '抚愈',
                     f'让{target["name"]}的寒热立刻退去。' if not dead else f'{target["name"]}已经离世。',
                     f'需要 4 点信仰。{target["name"]}的寒热会立刻退去。'),
-            _option(w, 'twist_transfer', '扭曲（移病）', 6, '抚愈',
+            _option(w, 'twist_transfer', '扭曲（移病）', 4, '抚愈',
                     f'治好{target["name"]}，病却转到附近另一个活人身上。',
-                    f'需要 6 点信仰。{target["name"]}会痊愈，另一个活人会病倒。'),
-            _option(w, 'twist_delay', '扭曲（延迟）', 5, '抚愈',
+                    f'需要 4 点信仰。{target["name"]}会痊愈，另一个活人会病倒。'),
+            _option(w, 'twist_delay', '扭曲（延迟）', 3, '抚愈',
                     f'三日之后才让{target["name"]}痊愈；这三日里病痛照旧。',
-                    f'需要 5 点信仰。{target["name"]}要到三日后才会好。'),
+                    f'需要 3 点信仰。{target["name"]}要到三日后才会好。'),
             _option(w, 'grant_cure_all', '应允（祛疫）', 7, '抚愈',
                     '治愈营地里所有染病的人。',
                     '需要 7 点信仰。营地里所有病人都会痊愈。', min_level=2),
@@ -846,12 +847,12 @@ def prayer_options(w, pr):
         opts = [
             _option(w, 'grant', label, 4, granted_authority, hint,
                     f'需要 4 点信仰。降下{action_word}，并回应同类的所有祈愿。'),
-            _option(w, 'twist_flood', '扭曲（洪水）', 8, '雨露',
+            _option(w, 'twist_flood', '扭曲（洪水）', 5, '雨露',
                     '雨来了，却漫成洪水：冲走大半存粮，可能有人被卷走。',
-                    '需要 8 点信仰。河水会漫过河岸，冲毁营地的存粮。'),
-            _option(w, 'twist_greed', '扭曲（独肥）', 6, '丰穰',
+                    '需要 5 点信仰。河水会漫过河岸，冲毁营地的存粮。'),
+            _option(w, 'twist_greed', '扭曲（独肥）', 4, '丰穰',
                     f'只有{name}一家多得八份粮，邻里却要挨饿。',
-                    f'需要 6 点信仰。{name}一家得粮，其他人会挨饿。'),
+                    f'需要 4 点信仰。{name}一家得粮，其他人会挨饿。'),
         ]
         if is_rain:
             opts.append(_option(w, 'grant_fertile', '应允（润土）', 7, '雨露',
@@ -882,9 +883,9 @@ def prayer_options(w, pr):
             grant['reason'] = '所求的家人已经离世。'
         return [
             grant,
-            _option(w, 'twist_one', '扭曲（只佑一人）', 4, authority,
+            _option(w, 'twist_one', '扭曲（只佑一人）', 2, authority,
                     f'只给{name}本人一点好处，家人依旧如故。',
-                    f'需要 4 点信仰。恩典只落在{name}一人身上，家人没有变化。'),
+                    f'需要 2 点信仰。恩典只落在{name}一人身上，家人没有变化。'),
             _refuse_option(w),
         ]
 
@@ -899,9 +900,9 @@ def prayer_options(w, pr):
             grant['reason'] = '要罚的人已经不在了。'
         return [
             grant,
-            _option(w, 'twist_innocent', '扭曲（降错人）', 10, '灾劫',
+            _option(w, 'twist_innocent', '扭曲（降错人）', 5, '灾劫',
                     f'灾祸不落在{tn}身上，反而落到{name}自己头上。',
-                    f'需要 10 点信仰。灾祸会落到{name}自己身上。'),
+                    f'需要 5 点信仰。灾祸会落到{name}自己身上。'),
             _option(w, 'grant_calamity', '应允（天罚）', 14, '灾劫',
                     f'降下更大的灾祸落在{tn}一家，并震慑众人、收获畏惧的香火。',
                     f'需要 14 点信仰。{tn}家会遭大灾，幸存者因畏惧献上香火。', min_level=2),
@@ -937,9 +938,9 @@ def prayer_options(w, pr):
             _option(w, 'grant', '应允（指引）', 3, '启迪',
                     '给TA一点灵感，让TA想通一件事。',
                     f'需要 3 点信仰。{name}心里会亮堂一些。'),
-            _option(w, 'twist_mislead', '扭曲（误导）', 4, '启迪',
+            _option(w, 'twist_mislead', '扭曲（误导）', 2, '启迪',
                     '给TA一句错误的指引，让TA走错一步。',
-                    f'需要 4 点信仰。{name}会照着错的方向去做。'),
+                    f'需要 2 点信仰。{name}会照着错的方向去做。'),
             _option(w, 'grant_vision', '应允（远见）', 5, '启迪',
                     '让TA灵光乍现，看见更远的路。',
                     f'需要 5 点信仰。{name}会获得更多灵感。', min_level=2),
@@ -2759,15 +2760,14 @@ def _check_plot_ambush(w, v):
 # ----------------------------------------------------------------------------
 def hero_merit(w, p):
     score = 0
-    for m in p.get('divine_memory', []):
-        if m.get('role') == 'beneficiary' and m.get('weight', 0) >= 55:
-            score += 2
-    score += min(4, sum(1 for e in w.get('ledger', [])
-                        if e.get('requester') == p['id'] and e.get('kind') == 'prayer_granted'))
+    blessed = sum(1 for m in p.get('divine_memory', [])
+                  if m.get('role') == 'beneficiary' and m.get('weight', 0) >= 55)
+    score += min(4, blessed * 2)
+    # 旧版把“作为请求人的祈愿被应允”也算功劳，结果求爱求得多就成了英雄；现在只认真实受惠与担当。
     if p.get('saved_count', 0):
         score += 2
     if float((p.get('god') or {}).get('public_devotion', 0)) >= 70:
-        score += 2
+        score += 3
     return score
 
 
@@ -2862,7 +2862,7 @@ AVATAR_ACTIONS = [
      'public': True, 'hint': '让圣光停在TA头顶。围观的人都会看见。'},
     {'key': 'heal_light', 'label': '治愈TA的病', 'cost': 6, 'authority': '抚愈', 'kind': 'medium',
      'public': False, 'hint': '治愈TA的寒热（需要TA正病着）。'},
-    {'key': 'affection', 'label': '牵动好感', 'cost': 6, 'authority': '牵缘', 'kind': 'medium',
+    {'key': 'affection', 'label': '牵动好感', 'cost': 4, 'authority': '牵缘', 'kind': 'medium',
      'public': False, 'hint': '让TA对身边亲近的人更依恋几分。'},
     {'key': 'public_heal', 'label': '当众治病', 'cost': 16, 'authority': '抚愈', 'kind': 'large',
      'public': True, 'hint': '当众治愈TA的病。必被目击，可能引来敬畏或觊觎。'},
@@ -3252,6 +3252,14 @@ def _talk_choices(w, v, p, q, revealed, followups=None, menu=None):
                         'disabled': float(w.get('faith_pool', 0.0)) < 30,
                         'reason': '' if float(w.get('faith_pool', 0.0)) >= 30 else '信仰不足'})
         return choices
+    band = age_band(w, q)
+    if band == 'infant':
+        if not met:
+            return [
+                {'key': 'greet', 'label': '凑近看看这个孩子', 'kind': 'topic'},
+                {'key': 'leave', 'label': '不打扰孩子，轻轻走开', 'kind': 'leave'},
+            ]
+        return [{'key': 'leave', 'label': '轻轻退开，告辞', 'kind': 'leave'}]
     if not met:
         return [
             {'key': 'greet', 'label': '打个招呼，问问TA的名字', 'kind': 'topic'},
@@ -3264,6 +3272,26 @@ def _talk_choices(w, v, p, q, revealed, followups=None, menu=None):
         out.append({'key': 'leave', 'label': '告辞', 'kind': 'leave'})
         return out
     if not menu or menu == 'root':
+        if band in ('child', 'youth', 'teen'):
+            rows = [
+                {'key': 'ask_life', 'kind': 'topic',
+                 'label': {'child': '逗逗 TA，问问在玩什么',
+                           'youth': '问问 TA 平日做些什么',
+                           'teen': '问问 TA 近来在忙什么'}[band]},
+                {'key': 'ask_family', 'kind': 'topic',
+                 'label': {'child': '问问 TA 的爹娘',
+                           'youth': '问问 TA 的爹娘',
+                           'teen': '问问 TA 和家里人处得怎样'}[band]},
+                {'key': 'ask_fear', 'kind': 'topic',
+                 'label': {'child': '问问 TA 怕什么',
+                           'youth': '问问 TA 怕什么',
+                           'teen': '问问 TA 往后想做点什么'}[band]},
+            ]
+            if band in ('youth', 'teen'):
+                rows.append({'key': 'ask_god', 'kind': 'topic',
+                             'label': '问问 TA 听没听过神的故事' if band == 'youth' else '问问 TA 听没听过神的事'})
+            rows.append({'key': 'leave', 'label': '告辞', 'kind': 'leave'})
+            return rows
         rows = [
             {'key': 'menu:chat', 'label': '聊聊近况', 'kind': 'menu',
              'hint': '近况、祭坛、TA 对神的看法'},
@@ -3403,7 +3431,7 @@ def _join_turns(turns):
 
 
 def _talk_response(w, v, p, q, line='', event=None, ended=False, turns=None, followups=None,
-                   you=None, kind=None, speech=None, menu=None):
+                   you=None, kind=None, speech=None, menu=None, no_ai=False):
     revealed = q['id'] in v.get('revealed_to', [])
     met = q['id'] in p.get('met', [])
     if turns is None:
@@ -3427,6 +3455,8 @@ def _talk_response(w, v, p, q, line='', event=None, ended=False, turns=None, fol
             'context': _talk_context(w, p, q), 'jail': jail_view(w, v),
             'revealed': revealed, 'met': met,
             'faith': round(w.get('faith_pool', 0.0), 2), 'ended': bool(ended), 'event': event}
+    if no_ai:
+        return resp
     if not ended and npc_idx is not None and not speech:
         resp['_ai'] = {'kind': kind or 'talk', 'you': you or '', 'speech': '',
                        'index': npc_idx}
@@ -3466,6 +3496,50 @@ def _greet_line(w, p, q, v):
     return f'{q["name"]}朝你点点头：“路过的话，歇歇脚再走。”'
 
 
+def age_band(w, q):
+    """对话的年龄档：婴儿/幼童/孩童/少年/成年。台词与话题按年龄分开，不再让 0 岁孩子说老茧。"""
+    age = W.age_years(w, q)
+    if age < 3:
+        return 'infant'
+    if age < 7:
+        return 'child'
+    if age < 13:
+        return 'youth'
+    if age < 16:
+        return 'teen'
+    return 'adult'
+
+
+def _minor_open_line(w, p, q, v, known=False):
+    """孩子/婴儿的开场白：按年龄档写，不套成年人的问候。"""
+    name = q['name']
+    band = age_band(w, q)
+    revealed = q['id'] in v.get('revealed_to', [])
+    if band == 'infant':
+        if not known:
+            return '一个还不会说话的小婴儿躺在襁褓里，见你凑近，睁圆了眼睛看你。'
+        if revealed:
+            return f'{name}还不会说话，看见你便手舞足蹈，咿咿呀呀地应了一声。'
+        return f'{name}还不会说话，看见你便手舞足蹈，咿咿呀呀地应了一声。'
+    if band == 'child':
+        if not known:
+            return '一个小孩蹲在门口玩泥巴，仰起头看你：“你是谁呀？”'
+        if revealed:
+            return f'{name}往大人身后缩了缩，又忍不住探出半个脑袋偷看你。'
+        return f'{name}看见你，丢下手里的泥巴想跑过来，又有点怕生：“你是那个外乡人。”'
+    if band == 'youth':
+        if not known:
+            return '一个十来岁的孩子停下手里的事，抬头看你：“你是外乡来的？”'
+        if revealed:
+            return f'{name}见是你，一下子站直了，低头小声叫了一句。'
+        return f'{name}放下手里的东西，朝你点点头：“你来啦。”'
+    if not known:
+        return '半大的孩子抱着一捆柴站在路边，打量你：“有事吗？”'
+    if revealed:
+        return f'{name}见是你，把柴往怀里紧了紧，神色有些拘谨。'
+    return f'{name}擦了擦手：“是你啊。有事吗？”'
+
+
 # ---------------------------------------------------------------- 本地多轮对话（A）
 # 每个话题回答后给 2 个可追问的后续；追问有实际效果（态度、记忆、线索），同一轮下凡里不重复。
 
@@ -3501,6 +3575,15 @@ _FU_LABELS = {
     'fu_prayer_pledge': '“神会听见的。”',
     'fu_prayer_old': '“那件事后来怎么样了？”',
     'fu_prayer_how': '“平时都求些什么？”',
+    'fu_kid_play': '“平时和谁一块儿玩？”',
+    'fu_kid_food': '“今天吃了什么？”',
+    'fu_kid_help': '“平时帮家里做些什么？”',
+    'fu_kid_praise': '“真懂事。”',
+    'fu_kid_mom': '“你娘对你好吗？”',
+    'fu_kid_dad': '“你爹呢？”',
+    'fu_kid_scared': '“怕不怕村外的野兽？”',
+    'fu_kid_comfort': '“别怕，村里有大人守着。”',
+    'fu_kid_more': '“后来呢？”',
     'fu_old_detail': '“那件事，能细说吗？”',
     'fu_old_feel': '“现在还介意吗？”',
     'fu_old_village': '“河湾从前出过什么大事吗？”',
@@ -3819,6 +3902,183 @@ def _local_followup(w, p, q, v, key):
         W.add_memory(q, d, mem)
     return _talk_response(w, v, p, q, turns=turns, you=_FU_LABELS.get(key),
                           followups=_fu_choices(w, p, q, fkeys), kind='followup')
+
+
+def _minor_topic(w, p, q, v, choice):
+    """孩子的本地话题：只看年龄档、家人与眼前的小事，不碰姻缘、老茧、祭坛心事。"""
+    init_person(w, q)
+    d = w['day']
+    band = age_band(w, q)
+    y = q['name']
+    turns = []
+    fkeys = []
+    you = ''
+
+    def npc(text, note=None):
+        turns.append({'who': 'npc', 'name': y, 'text': text, **({'note': note} if note else {})})
+
+    parents = [W.by_id(w, pid) for pid in (q.get('parents') or [])]
+    parents = [x for x in parents if x and x['alive'] and not x.get('avatar')]
+    mother = next((x['name'] for x in parents if x.get('sex') == 'f'), None)
+    father = next((x['name'] for x in parents if x.get('sex') == 'm'), None)
+    if choice == 'ask_life':
+        if W.is_sick(w, q):
+            you = '“是不是不舒服？”'
+            if band == 'child':
+                npc('咳咳……娘说喝了药就好了。', '小脸有些发红，缩在角落里')
+            else:
+                npc('有点发烧，已经躺过一阵了。', '声音有点哑')
+            fkeys = ['fu_kid_mom'] if mother else ['fu_kid_play']
+        else:
+            you = {'child': '“在玩什么呢？”', 'youth': '“今天都做了些什么？”',
+                   'teen': '“近来在忙什么？”'}[band]
+            if band == 'child':
+                npc('在数地上的蚂蚁。它们排着队回家呢！', '蹲下去，用手指戳了戳地面')
+                fkeys = ['fu_kid_play', 'fu_kid_food']
+            elif band == 'youth':
+                npc('早上帮着喂鸡、拾柴，这会儿才歇下。', '把汗湿的额发拨到一边')
+                fkeys = ['fu_kid_help', 'fu_kid_play']
+            else:
+                npc('跟着大人学手艺。做不好，要挨说的。', '低头搓了搓手上的木茬')
+                fkeys = ['fu_kid_help', 'fu_kid_praise']
+    elif choice == 'ask_family':
+        you = '“家里还有什么人？”'
+        if band == 'child':
+            if mother and father:
+                npc(f'娘是{mother}，爹是{father}！娘做的糊糊最好吃。', '掰着指头数')
+            elif mother:
+                npc('我和娘过。娘去哪儿都带着我。', '往家的方向看了一眼')
+            elif parents:
+                npc('爹话少，可是出门总牵着我的手。')
+            else:
+                npc('我是村里大家一起带大的！', '挺了挺胸脯')
+        elif band == 'youth':
+            if parents:
+                who = '、'.join(x['name'] for x in parents)
+                npc(f'家里有{who}。大人总叫我把碗里的饭吃干净。', '学着大人的语气')
+            else:
+                npc('家里就我一个。村里谁家做了好吃的，都会喊我一声。')
+        else:
+            if parents:
+                npc('家里人都在。只是……大了，总想说点自己的事，可他们只当我是小孩。', '踢了踢脚边的小石子')
+            else:
+                npc('我是吃百家饭长大的。将来想自己闯出个样子来。', '望着村口的方向')
+        fkeys = (['fu_kid_mom'] if mother else []) + (['fu_kid_dad'] if father else [])
+        if not fkeys:
+            fkeys = ['fu_kid_more']
+    elif choice == 'ask_fear':
+        you = {'child': '“你怕什么呀？”', 'youth': '“有没有什么害怕的事？”',
+               'teen': '“往后想做点什么？”'}[band]
+        if band == 'child':
+            npc('天黑以后，林子里有奇怪的声音。娘说天黑前一定要回家。', '压低声音，左右看了看')
+            fkeys = ['fu_kid_scared', 'fu_kid_comfort']
+        elif band == 'youth':
+            npc('河那边有时候能听见狼叫。不过大人说，火堆不灭，它们就不敢过来。', '说着往火堆的方向看了一眼')
+            fkeys = ['fu_kid_scared', 'fu_kid_comfort']
+        else:
+            npc('不想一辈子就守着这几亩地。想出去看看，河那边到底有什么。', '眼睛亮了一下，又很快垂下去')
+            fkeys = ['fu_kid_more']
+    else:  # ask_god（仅 youth/teen 会走到）
+        you = '“你听过神的故事吗？”'
+        if band == 'youth':
+            npc('祭坛那边大人不许我们靠太近。可他们说，神会听见人说话……神真的听得见吗？', '好奇地看着你')
+        else:
+            npc('去是去过，娘让我跪我就跪。可神长什么样，谁也没见过。', '语气有点不服气')
+        fkeys = ['fu_kid_more']
+    adjust_attitude(w, q, gratitude=2)
+    W.add_memory(q, d, '那个外乡人蹲下来，陪我说了会儿话。')
+    return _talk_response(w, v, p, q, turns=turns, you=you,
+                          followups=_fu_choices(w, p, q, fkeys), kind=choice, no_ai=True)
+
+
+def _minor_followup(w, p, q, v, key):
+    """孩子的追问：短句、身边的事，按年龄档分开。"""
+    init_person(w, q)
+    d = w['day']
+    band = age_band(w, q)
+    y = q['name']
+    done = p.setdefault('_talk_done', [])
+    if key not in done:
+        done.append(key)
+    turns = []
+    fkeys = []
+    att = {}
+    mem = ''
+
+    def npc(text, note=None):
+        turns.append({'who': 'npc', 'name': y, 'text': text, **({'note': note} if note else {})})
+
+    parents = [W.by_id(w, pid) for pid in (q.get('parents') or [])]
+    parents = [x for x in parents if x and x['alive'] and not x.get('avatar')]
+    if key == 'fu_kid_play':
+        if band == 'child':
+            npc('石头他们！我们追蜻蜓，能追到河滩上去。', '兴奋地比划了一下')
+        elif band == 'youth':
+            npc('石头他们去林边了，娘不让我去太远。', '有点不服气地撇了撇嘴')
+        else:
+            npc('哪有空玩。忙完家里的活，就想躺着。', '伸了个懒腰')
+        att = {'gratitude': 2}
+        fkeys = ['fu_kid_food']
+    elif key == 'fu_kid_food':
+        if band == 'child':
+            npc('娘煮的糊糊！我喝了两碗。', '拍了拍小肚子')
+        elif band == 'youth':
+            npc('早上喝了粥。中午偷偷多吃了半块饼。', '说完有点心虚地笑了笑')
+        else:
+            npc('就那样，能填饱肚子就行。', '耸了耸肩')
+        att = {'gratitude': 2}
+    elif key == 'fu_kid_help':
+        if band == 'child':
+            npc('我帮娘看着更小的弟弟！', '挺起胸脯')
+        elif band == 'youth':
+            npc('拾柴、打水、看鸡。娘说我手脚还算麻利。', '嘴角翘了翘')
+        else:
+            npc('跟着大人学手艺，累是累，可是有意思。', '眼睛里有点光')
+        att = {'gratitude': 2}
+        fkeys = ['fu_kid_praise']
+    elif key == 'fu_kid_praise':
+        if band == 'child':
+            npc('真的吗？那我以后还能帮你做事吗？', '眼睛亮了一下')
+        elif band == 'youth':
+            npc('才没有……', '别过脸去，嘴角却翘了一下')
+        else:
+            npc('少来。', '挠了挠头，有点不好意思')
+        att = {'gratitude': 3}
+        mem = '外乡人夸了我懂事。'
+    elif key == 'fu_kid_mom':
+        if any(x.get('sex') == 'f' for x in parents):
+            npc('娘最好了。有好吃的都先紧着我。' if band != 'teen' else '娘总把我当小孩。可她做的饭，还是最好吃的。', '声音软了下来')
+        else:
+            npc('我是村里大家一起带大的。谁家做了好吃的，都会喊我一声。')
+        att = {'gratitude': 2}
+    elif key == 'fu_kid_dad':
+        if any(x.get('sex') == 'm' for x in parents):
+            npc('爹话少。可我走不动的时候，他会把我扛在肩上。' if band != 'teen' else '爹很少跟我说话。我知道他累。', '低头看着脚尖')
+        else:
+            npc('我没见过爹。娘说，他去了很远的地方。')
+        att = {'gratitude': 2}
+    elif key == 'fu_kid_scared':
+        npc('怕。可娘说，火堆不灭，它们就不敢来。' if band == 'child' else '怕也没用。大人说，等我们长大就好了。', '攥了攥衣角')
+        att = {'gratitude': 2}
+        fkeys = ['fu_kid_comfort']
+    elif key == 'fu_kid_comfort':
+        npc('嗯……那你怕不怕？' if band == 'child' else '嗯。谢谢你。', '小声说')
+        att = {'gratitude': 3}
+        mem = '外乡人让我别怕。'
+    elif key == 'fu_kid_more':
+        if band == 'teen':
+            npc('……说了你也不懂。反正我不想一辈子困在这儿。', '把柴往肩上颠了颠')
+        else:
+            npc('大人不许我多问。说小孩子别管这些。', '撅了撅嘴')
+        att = {'gratitude': 2}
+    else:
+        return None
+    if att:
+        adjust_attitude(w, q, **att)
+    if mem:
+        W.add_memory(q, d, mem)
+    return _talk_response(w, v, p, q, turns=turns, you=_FU_LABELS.get(key),
+                          followups=_fu_choices(w, p, q, fkeys), kind='followup', no_ai=True)
 
 
 def _local_topic(w, p, q, v, choice):
@@ -4309,18 +4569,35 @@ def _avatar_talk_local(w, body):
     met = p.setdefault('met', [])
     if not choice:
         known = q['id'] in met
-        line = _greet_line(w, p, q, v) if known else f'一个{q.get("job", "人")}抬头看你：“你是外乡来的吧？有什么事？”'
+        if age_band(w, q) != 'adult':
+            line = _minor_open_line(w, p, q, v, known)
+        else:
+            line = _greet_line(w, p, q, v) if known else f'一个{q.get("job", "人")}抬头看你：“你是外乡来的吧？有什么事？”'
         return _talk_response(w, v, p, q, line, kind='open')
     # 自定义分支（英雄/密谋者预计算分支可放在 q['avatar_branches']，当前本地模板优先）
     branches = q.get('avatar_branches') or {}
     if choice == 'greet':
-        if q['id'] not in met:
+        band = age_band(w, q)
+        first = q['id'] not in met
+        if first:
             met.append(q['id'])
-            W.add_memory(p, d, f'我向{q["name"]}打了招呼，问了名字。')
-            W.add_memory(q, d, f'一个外乡人向我问好，自称{p["name"]}。')
+            if band == 'infant':
+                W.add_memory(p, d, f'我看过襁褓里的{q["name"]}。')
+                W.add_memory(q, d, f'一个外乡人凑近看我，{p["name"]}。')
+            else:
+                W.add_memory(p, d, f'我向{q["name"]}打了招呼，问了名字。')
+                W.add_memory(q, d, f'一个外乡人向我问好，自称{p["name"]}。')
             init_person(w, q)
             adjust_attitude(w, q, gratitude=2, fear=-1)
             v['met_anyone'] = True
+        if band == 'infant':
+            return _talk_response(w, v, p, q,
+                                  f'你凑近看了看襁褓里的孩子。旁边的大人说，这孩子叫{q["name"]}，还不会说话呢。',
+                                  you='凑近看看这个孩子', kind='greet')
+        if band != 'adult':
+            line = (f'{q["name"]}朝你点点头：“我叫{q["name"]}。”' if first
+                    else _minor_open_line(w, p, q, v, known=True))
+            return _talk_response(w, v, p, q, line, you='打个招呼，问起名字', kind='greet')
         return _talk_response(w, v, p, q, _greet_line(w, p, q, v) +
                               (f'“我叫{q["name"]}。”' if q['id'] in met else ''),
                               you='打个招呼，问起名字', kind='greet')
@@ -4340,7 +4617,12 @@ def _avatar_talk_local(w, body):
     if isinstance(choice, str) and choice.startswith('menu:'):
         if q['id'] not in met:
             raise Reject('先打个招呼，报上名来。')
-        return _menu_response(w, v, p, q, choice.split(':', 1)[1])
+        menu_name = choice.split(':', 1)[1]
+        if age_band(w, q) != 'adult':
+            if menu_name == 'root':
+                return _menu_response(w, v, p, q, 'root')
+            raise Reject('TA还是个孩子，没有这些话题。')
+        return _menu_response(w, v, p, q, menu_name)
     revealed = q['id'] in v.get('revealed_to', [])
     if choice in ('reveal', 'admit_deed', 'reveal_mock', 'deny'):
         you_map = {'reveal': '表明身份：“我就是神。”',
@@ -4434,6 +4716,19 @@ def _avatar_talk_local(w, body):
             W.add_notice(w, 'world', '你震开束缚，从囚禁中走了出来。')
             return _talk_response(w, v, p, q, '你周身金光一闪，绳索与门闩齐齐崩断。你走了出去。', you='耗 30 信仰强行破禁', kind='jail')
         raise Reject('此刻只能设法脱身。')
+    band = age_band(w, q)
+    if band != 'adult':
+        if band == 'infant':
+            raise Reject('TA还不会说话，没法交谈。')
+        if choice == 'ask_god' and band == 'child':
+            raise Reject('TA太小了，还听不懂这些。')
+        if choice in ('ask_life', 'ask_family', 'ask_fear', 'ask_god'):
+            return _minor_topic(w, p, q, v, choice)
+        if isinstance(choice, str) and choice.startswith('fu_kid_'):
+            r = _minor_followup(w, p, q, v, choice)
+            if r is not None:
+                return r
+        raise Reject('TA还是个孩子，聊不了这些。')
     if choice in ('ask_life', 'ask_altar', 'ask_god', 'ask_prayer', 'ask_old', 'ask_plot'):
         return _local_topic(w, p, q, v, choice)
     if choice.startswith('fu_'):
@@ -4544,7 +4839,7 @@ def avatar_talk(w, body):
     q = W.by_id(w, (body or {}).get('id'))
     s = bool(q and p and is_s_class(w, q))
     resp['sClass'] = s
-    if s and meta and q and p:
+    if s and meta and q and p and age_band(w, q) == 'adult':
         payload = _talk_ai_payload(w, p, q, meta)
         payload['_npc_turn'] = meta.get('index')
         resp['_ai_payload'] = payload
@@ -4758,6 +5053,6 @@ def snapshot_info(w):
             'protectionCosts': list(PROTECT_COSTS),
             'watchLimit': WATCH_LIMIT,
             'watchedCount': len([q for q in population(w) if q.get('watched')]),
-            'rates': {'person_year_base': FAITH_BASE_YEAR, 'person_year_devotion': FAITH_DEVOTION_YEAR,
-                      'child_factor': FAITH_CHILD_FACTOR, 'altar_year': FAITH_ALTAR_YEAR,
-                      'hero_year': FAITH_HERO_YEAR}}
+            'rates': {'person_day_base': FAITH_BASE_DAY, 'person_day_devotion': FAITH_DEVOTION_DAY,
+                      'child_factor': FAITH_CHILD_FACTOR, 'altar_day': FAITH_ALTAR_DAY,
+                      'hero_day': FAITH_HERO_DAY}}

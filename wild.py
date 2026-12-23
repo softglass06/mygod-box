@@ -35,10 +35,11 @@ def init(w):
         x,y=W.nearest_walkable(w,cx+r.randint(-8,8),cy+r.randint(-7,7)) or (cx,cy)
         animals.append(dict(id='beast'+str(i),kind=k,x=x,y=y))
     spirits={}
-    for element,kind in zip('火水风土雷',('火狐','水鹿','风狼','岩羊','雷狼')):
+    for element in '火水风土雷':
         for i in range(12+6*(w["map"]["w"]//80-1)):
             uid=element+str(i+1)
             spirits[uid]=uid
+            kind=E.base_species(element,i+1)
             x,y=W.nearest_walkable(w,r.randrange(3,46),r.randrange(2,29)) or W.camp(w)
             animals.append(dict(id=uid,kind=kind,x=x,y=y))
     w['wild']=dict(rocks=rocks,animals=animals,herd=0,log=[],trend=[],script=0,stumps=[],
