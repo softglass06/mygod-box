@@ -477,6 +477,7 @@ function renderHud() {
       <div class="hud-mid">
         <div class="speeds">${sp}<button class="spd skip-years" data-act="skip" title="暂离人间，跳过若干年">${S.journey ? '返回' : '跨年'}</button></div>
         <span class="food-chip pop-chip">人口 <b>${pop}</b></span>
+        <span class="food-chip watch-chip" title="被眷顾者的祈愿优先；命悬一线时你可施以庇护">眷顾 <b>${S.oath?.watchedCount ?? 0}/${S.oath?.watchLimit ?? 2}</b></span>
       </div>
       <div class="hud-right">
         ${faith}
@@ -715,7 +716,10 @@ function oathCardHtml(p) {
     h += `<div class="watch-hint"><span>你眷顾着${esc(p.name)}。已受庇护 ${p.savedCount || 0} 次；下次命悬一线时，庇护需要 ${cost} 点信仰${afford ? '' : '（以眼下香火还付不起）'}。</span></div>`;
   }
   if (alive) {
-    h += `<div class="card-actions"><button class="act-btn ${p.watched ? '' : 'gold'}" data-act="watch" data-id="${p.id}">${p.watched ? '取消眷顾' : '眷顾 TA'}</button></div>`;
+    const wl = S.oath?.watchLimit ?? 2, wc = S.oath?.watchedCount ?? 0;
+    const full = !p.watched && wc >= wl;
+    h += `<div class="card-actions"><button class="act-btn ${p.watched || !full ? 'gold' : ''}" data-act="watch" data-id="${p.id}">${p.watched ? '取消眷顾' : full ? `眷顾 TA（已满 ${wc}/${wl}）` : `眷顾 TA（${wc}/${wl}）`}</button></div>`;
+    if (full) h += `<p class="hint-small">同时只能眷顾 ${wl} 人。先放开一位，才能把目光转向${esc(p.name)}。</p>`;
   }
   return h;
 }
@@ -1261,7 +1265,7 @@ function showOathRoster() {
       <div><div class="modal-kicker">众生</div><h3>这片土地上的 ${S.people.length} 个人</h3></div>
       <button class="x" data-act="closeModal" aria-label="关闭">✕</button>
     </div>
-    <p class="q-reason">点一个人，查看公开关系、近来可见的举动与TA的祈愿。内心的想法不会写在脸上。</p>
+    <p class="q-reason">点一个人，查看公开关系、近来可见的举动与TA的祈愿。内心的想法不会写在脸上。<br>你只能同时眷顾 ${S.oath?.watchLimit ?? 2} 人（现 ${S.oath?.watchedCount ?? 0}/${S.oath?.watchLimit ?? 2}）：被眷顾者的祈愿优先，命悬一线时你可以庇护TA——第一次免费，之后越来越贵。</p>
     ${rows}
   `, { wide: true, kind: 'roster' });
 }

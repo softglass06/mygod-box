@@ -696,7 +696,12 @@ class Game:
             raise Reject('没有找到这个人。')
         if not p['alive']:raise Reject('亡者无法接受注视。')
         if w.get('era') == 'oath':
-            # 入世中的“关注”是眷顾：庇护与优先信息，不展示心语。
+            # 入世中的“关注”是眷顾：庇护与优先信息，不展示心语；同时只能眷顾少数人。
+            if not p['watched']:
+                watching = [q for q in w['people']
+                            if q.get('watched') and q.get('alive') and not q.get('avatar')]
+                if len(watching) >= oath.WATCH_LIMIT:
+                    raise Reject(f'你只能同时眷顾 {oath.WATCH_LIMIT} 人。先取消一位，再眷顾{p["name"]}。')
             p['watched'] = not p['watched']
             p['mindRev'] = p.get('mindRev', 0) + 1
             if p['watched']:

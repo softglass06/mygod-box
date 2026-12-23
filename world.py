@@ -1234,11 +1234,22 @@ def social_day(w, d, rnd):
             continue
         if age_years(w, p) > 45 or age_years(w, q) > 45:
             continue
-        if 'legacy' in w and (d%60 or sum(age_years(w,a)<16 for a in alive)>=max(6,len(alive)*.35) or len(alive)>=36+min(36,len(w['legacy']['fields']))):continue
-        if 'legacy' not in w and len(alive) >= max(16, int(w['stockpile']//10))+sum(8 if a['wonder'] else 4 for a in w.get('town',{}).get('sites',[]) if a['kind']=='民居' and a['hp']):
+        legacy_on = 'legacy' in w
+        oath_era = w.get('era') == 'oath'
+        if legacy_on and oath_era:
+            # 入世：每季一查、间隔更短，让 4 人小村能在几年内走到人口 6/8/10/12 的权柄门槛。
+            minors = sum(age_years(w, a) < 16 for a in alive)
+            if d % 30 or minors >= max(8, int(len(alive) * .55)) or len(alive) >= 40:
+                continue
+        elif legacy_on and (d%60 or sum(age_years(w,a)<16 for a in alive)>=max(6,len(alive)*.35) or len(alive)>=36+min(36,len(w['legacy']['fields']))):
             continue
-        if 'legacy' in w and (not legacy.allowed(w,p,q) or p['sex']==q['sex'] or d-p.get('lastBirth',-999)<120 or d-q.get('lastBirth',-999)<120 or max(p['hunger'],q['hunger'])>45):continue
-        if d % YEAR_DAYS == 0 and rnd.random() < ((.32 if len(alive)<24 else .19) if 'legacy' in w else .42):
+        if not legacy_on and len(alive) >= max(16, int(w['stockpile']//10))+sum(8 if a['wonder'] else 4 for a in w.get('town',{}).get('sites',[]) if a['kind']=='民居' and a['hp']):
+            continue
+        gap = 90 if oath_era else 120
+        if legacy_on and (not legacy.allowed(w,p,q) or p['sex']==q['sex'] or d-p.get('lastBirth',-999)<gap or d-q.get('lastBirth',-999)<gap or max(p['hunger'],q['hunger'])>45):continue
+        step = 30 if oath_era else YEAR_DAYS
+        birth_chance = ((.5 if oath_era else (.32 if len(alive)<24 else .19)) if legacy_on else .42)
+        if d % step == 0 and rnd.random() < birth_chance:
             p['lastBirth']=q['lastBirth']=d
             child = spawn_child(w, p, q, d, rnd)
             if child:

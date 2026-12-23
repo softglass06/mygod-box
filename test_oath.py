@@ -201,6 +201,29 @@ class TestOathWorld(OathBase):
         self.assertNotIn('scene', kinds)
         self.assertIn('aftermath', kinds)
 
+    def test_watch_limit_two_in_oath(self):
+        g, w = self.start()
+        g.handle('watch', {'id': 'p1'})
+        g.handle('watch', {'id': 'p2'})
+        with self.assertRaises(Reject) as cm:
+            g.handle('watch', {'id': 'p3'})
+        self.assertIn('2', str(cm.exception))
+        s = g.state()
+        self.assertEqual(s['oath']['watchLimit'], 2)
+        self.assertEqual(s['oath']['watchedCount'], 2)
+        g.handle('watch', {'id': 'p1'})
+        g.handle('watch', {'id': 'p3'})
+        self.assertTrue(world.by_id(w, 'p3')['watched'])
+        self.assertFalse(world.by_id(w, 'p1')['watched'])
+
+    def test_oath_village_grows_to_unlock_authorities(self):
+        g, w = self.start()
+        for _ in range(120):
+            world.advance_day(w)
+        self.assertGreaterEqual(len(oath.population(w)), 6, '入世人口应能自然增长到解封二阶的门槛')
+        self.assertEqual(w['authorities']['雨露']['state'], 'active')
+        self.assertEqual(w['authorities']['雨露']['level'], 2)
+
 
 class TestLovePrayer(OathBase):
     def test_day9_love_prayer_options(self):

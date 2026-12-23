@@ -28,6 +28,8 @@ PROTECT_COSTS = [0, 30, 90, 270, 810]
 REFORGE_FAITH = 200
 REFORGE_DAYS = 120
 FORCE_DESCENT_EVERY = 60
+WATCH_LIMIT = 2          # 入世同时眷顾的人数上限：在乎谁，是一种选择
+PRAYER_COOLDOWN = 10     # 同一个人两次祈愿之间至少相隔的日数
 
 # 权柄随人口解封与升级（人口 = 躯壳，信仰 = 神力）
 POP_LEVEL2 = 6          # 四大基础权柄升到二阶
@@ -549,7 +551,7 @@ def new_prayer(w, p, d, rnd, kind=None, about=None):
     p['with'] = None
     p['busy_until'] = d + 2
     p['prayer_since'] = d
-    p['pray_cooldown'] = d + 16
+    p['pray_cooldown'] = d + PRAYER_COOLDOWN
     p['mood'] = '恳切'
     W.add_memory(p, d, '我跪下来，向冥冥中可能存在的神明祈祷。' + W.prayer_summary(w, p, pr))
     W.add_notice(w, 'prayer', f"{p['name']}跪在地上，向你祈祷。", p['id'])
@@ -2104,8 +2106,14 @@ def daily_prayer_trigger(w, p, d, rnd):
         h, oid = max(cands)
         if h >= 45:
             punish_target = oid
-    chance = 0.012 if (dry or punish_target) else 0.007
-    if rnd.random() >= chance:
+    # 已经有人为同一件事跪着时，不再刷屏重复的求雨/求罚；转为普通的日常祈愿。
+    open_wants = {request_want(x) for x in w.get('prayers', [])
+                  if not x.get('answered') and not x.get('expired') and not x.get('twisted')}
+    if dry and 'rain' in open_wants:
+        dry = False
+    if punish_target and 'punish' in open_wants:
+        punish_target = None
+    if rnd.random() >= (0.022 if (dry or punish_target) else 0.016):
         return None
     if dry and rnd.random() < 0.5:
         return W.start_prayer(w, p, d, rnd, kind='rain')
@@ -4323,6 +4331,8 @@ def snapshot_info(w):
             'ledger': w.get('ledger', [])[-120:],
             'worldEvents': w.get('world_events', [])[-120:],
             'protectionCosts': list(PROTECT_COSTS),
+            'watchLimit': WATCH_LIMIT,
+            'watchedCount': len([q for q in population(w) if q.get('watched')]),
             'rates': {'person_year_base': FAITH_BASE_YEAR, 'person_year_devotion': FAITH_DEVOTION_YEAR,
                       'child_factor': FAITH_CHILD_FACTOR, 'altar_year': FAITH_ALTAR_YEAR,
                       'hero_year': FAITH_HERO_YEAR}}
