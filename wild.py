@@ -35,15 +35,26 @@ def init(w):
         x,y=W.nearest_walkable(w,cx+r.randint(-8,8),cy+r.randint(-7,7)) or (cx,cy)
         animals.append(dict(id='beast'+str(i),kind=k,x=x,y=y))
     spirits={}
+    motes={}
+    width,height=w['map']['w'],w['map']['h']
     for element in '火水风土雷':
-        for i in range(12+6*(w["map"]["w"]//80-1)):
+        # 总量多投一些（80 宽：每系 18 份）；其中一部分无主特性散落在地图上，人、兽、凡物都能拾取。
+        total=18+9*(width//80-1)
+        loose=3+2*(width//80-1)
+        held=total-loose
+        for i in range(total):
             uid=element+str(i+1)
-            spirits[uid]=uid
-            kind=E.base_species(element,i+1)
-            x,y=W.nearest_walkable(w,r.randrange(3,46),r.randrange(2,29)) or W.camp(w)
-            animals.append(dict(id=uid,kind=kind,x=x,y=y))
+            if i<held:
+                spirits[uid]=uid
+                kind=E.base_species(element,i+1)
+                x,y=W.nearest_walkable(w,r.randrange(3,46),r.randrange(2,29)) or W.camp(w)
+                animals.append(dict(id=uid,kind=kind,x=x,y=y))
+            else:
+                spirits[uid]='mote'
+                x,y=W.nearest_walkable(w,r.randrange(2,max(3,width-2)),r.randrange(2,max(3,height-2))) or W.camp(w)
+                motes[uid]=[x,y]
     w['wild']=dict(rocks=rocks,animals=animals,herd=0,log=[],trend=[],script=0,stumps=[],
-        spirits=spirits)
+        spirits=spirits,motes=motes)
     return E.setup(w)
 
 def record(w,msg,p=None):

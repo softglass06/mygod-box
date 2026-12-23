@@ -32,8 +32,9 @@ class Patch(unittest.TestCase):
         self.assertEqual(a['kind'],'赤焰火狐')
         self.assertFalse(a['flying'],'混了雷的火狐三阶仍是走兽，不会凭空长翅膀')
         for k in ('雷3','雷4'):E.bite(self.w,a,self.beast(k))
-        self.assertTrue(a['flying'])
-        self.assertEqual(a['kind'],'火凤凰')
+        # 火+雷 两属性 → 混系顶点「炎雷兽」（地面）
+        self.assertEqual(a['kind'],'炎雷兽')
+        self.assertFalse(a['flying'])
         self.assertEqual(a['element'],'雷')
 
     def test_pack(self):
@@ -47,8 +48,8 @@ class Patch(unittest.TestCase):
         self.assertEqual(leader['strength'],4)
         self.assertEqual(self.w['speed'],10)
         self.assertTrue(self.w['letters'][-1]['urgent'])
-        self.assertEqual(len(self.z['spirits']),60)
-        self.assertTrue(all(q in {a['id'] for a in self.z['animals']}|{'p1'} for q in self.z['spirits'].values()))
+        self.assertEqual(len(self.z['spirits']),90)
+        self.assertTrue(all(q in {a['id'] for a in self.z['animals']}|{'p1','mote'} for q in self.z['spirits'].values()))
 
     def test_mail(self):
         for pick in ('A','B',''):

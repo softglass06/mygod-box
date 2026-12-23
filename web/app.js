@@ -621,6 +621,13 @@ function pushNotice(n) {
 /* ------------------------------------------------------------------ 人物卡 */
 let selectedAnimal=null;
 let faunaAnim={};
+function moteAt(pt){
+  for(const [uid,pos] of Object.entries(S?.wild?.motes||{})){
+    const mx=pos[0]*T+15,my=pos[1]*T+15;
+    if(Math.hypot(pt.x-mx,pt.y-my)<=16)return {uid,pos};
+  }
+  return null;
+}
 function animalAt(pt){
   return S.wild.animals.find(a=>Math.abs(pt.x-a.x*T-16)<=17 &&
     Math.abs(pt.y-a.y*T-(a.flying?2:16))<=(a.flying?21:16))
@@ -632,7 +639,7 @@ function animalCard(a){
   const c=S.wild.clans?.[a.pack],mind=a.mind;
   const where=S.map.names?.[S.map.regions?.[a.y]?.[a.x]]||'河湾';
   const prefer={水:'东海 · 岛岸与水泽',火:'西漠 · 沙丘与暖地',风:'北原 · 冰原与旷野',土:'南疆 · 山林与岩壁',雷:'中州 · 平野与田地'};
-  const state=S.wild.raiders.includes(a.id)?'围攻村庄':a.vengeance?'追击仇敌':a.flee>S.day?'逃离险地':a.prey?'追猎':a.flying?'巡飞':'游荡';
+  const state=S.wild.raiders.includes(a.id)?'围攻村庄':a.vengeance?'追击仇敌':a.flee>S.day?'逃离险地':a.prey?'追猎':a.kind?.includes('鲸')||a.kind?.includes('鲤')?'浮游':a.flying?'巡飞':'游荡';
   const kin=S.wild.animals.filter(b=>a.pack&&b.pack===a.pack&&b.id!==a.id);
   const canvas=document.createElement('canvas');
   canvas.width=90;canvas.height=78;
@@ -2325,7 +2332,12 @@ function onCanvasClick(e) {
   const beast=animalAt(pt);
   if(p&&beast&&selectedId===p.id){inspectAnimal(beast.id);return}
   if (p) { selectPerson(p.id);return }
-  if (S.era === 'oath') return;
+  if(beast&&beast.species){inspectAnimal(beast.id);return}
+  if (S.era === 'oath') {
+    const mote=moteAt(pt);
+    if(mote)toast('一份无主的「'+mote.uid[0]+'」之特性——人、兽或凡物靠近都能拾取。');
+    return;
+  }
   if(beast){inspectAnimal(beast.id);return}
   const tx = Math.floor(pt.x / T), ty = Math.floor(pt.y / T);
   if (tx < 0 || tx >= MW || ty < 0 || ty >= MH) return;
@@ -3146,6 +3158,15 @@ function drawFauna(g,r){
    for(let i=0;i<c.level;i++)r(29+i*3,-9,2,4,'#2a3837');
    g.restore()
  }
+ const now=performance.now();
+ for(const [uid,pos] of Object.entries(z.motes||{})){
+   const col=({水:'#71dcff',火:'#ff8548',土:'#efc074',雷:'#c1a3ff',风:'#93f4c2'})[uid[0]]||'#fff';
+   const bob=Math.sin(now/380+(pos[0]+pos[1]))*2.5;
+   g.save();g.translate(pos[0]*T+15,pos[1]*T+15+bob);
+   g.globalAlpha=.22+Math.sin(now/300+pos[0])*.06;g.fillStyle=col;g.beginPath();g.arc(0,0,17,0,Math.PI*2);g.fill();
+   g.globalAlpha=1;g.fillStyle=col;g.beginPath();g.arc(0,0,6.5,0,Math.PI*2);g.fill();
+   g.fillStyle='#ffffffdd';g.fillRect(-1.5,-1.5,3,3);g.restore();
+ }
  const animals=z.animals.concat(Array.from({length:z.herd},(_,i)=>({kind:'羊',x:CAMP[0]-2+i%3,y:CAMP[1]+3+Math.floor(i/3)})));
  drawAnimals(g,r,z,animals)
 }
@@ -3153,8 +3174,8 @@ function drawAnimals(g,r,z,animals,portrait=false){
  const PAL={火:['#ffb36b','#b8421f'],水:['#8fe6ff','#2f6f95'],风:['#9df3cf','#2f7a63'],土:['#f2d79a','#8a6a3d'],雷:['#d9c1ff','#5a4490']};
  for(const a of animals){
   const kind=a.kind||'',sheep=kind==='羊',deer=kind.includes('鹿'),magic=Object.values(z.spirits).includes(a.id);
-  const flying=!!a.flying,whale=kind.includes('鲸'),winged=flying&&!whale;
-  const fur=sheep?'#f4edd3':kind.includes('鹿')?'#c49357':kind.includes('狐')?'#e67437':kind.includes('风狼')?'#aab4c2':kind.includes('雷狼')?'#8f86b8':kind.includes('岩羊')?'#c2bbab':magic?'#dffaff':'#717485';
+  const flying=!!a.flying,whale=kind.includes('鲸'),fish=kind.includes('鲤'),aquatic=whale||fish,winged=flying&&!aquatic;
+  const fur=sheep?'#f4edd3':kind.includes('鹿')?'#c49357':kind.includes('麒麟')?'#8fe0d0':kind.includes('狐')?'#e67437':kind.includes('风狼')?'#aab4c2':kind.includes('雷狼')||kind.includes('雷兽')?'#8f86b8':kind.includes('岩羊')?'#c2bbab':kind.includes('磐岳')?'#9a8f7d':kind.includes('泽岳')||kind.includes('巨龟')?'#6f9a7a':kind.includes('熔岩')?'#c2502a':kind.includes('炎雷')?'#b04a6b':kind.includes('岚岩')?'#9aa58d':kind.includes('震岳')?'#8a7fa8':magic?'#dffaff':'#717485';
   let ax=a.x,ay=a.y;
   const an=a.id?faunaAnim[a.id]:null;
   if(!portrait&&an){const k=Math.min(1,(performance.now()-an.t0)/420),e=k*k*(3-2*k);ax=an.fx+(an.tx-an.fx)*e;ay=an.fy+(an.ty-an.fy)*e;if(k>=1)delete faunaAnim[a.id]}
@@ -3175,19 +3196,21 @@ function drawAnimals(g,r,z,animals,portrait=false){
   }
   if(a.hp<a.maxHp){r(4,-7,24,3,'#472625');r(4,-7,Math.ceil(24*a.hp/a.maxHp),3,'#df7554')}
   if(a.vengeance||z.raiders.includes(a.id)){r(14,-15,4,8,'#f34');r(14,-5,4,3,'#f34')}
-  if(whale){
-    const pal=PAL[a.element]||PAL.水,big=a.strength>=5?1.55:1.15;
+  if(aquatic){
+    const pal=PAL[a.element]||PAL.水,big=whale?(a.strength>=5?1.55:1.15):(a.strength>=3?1.15:0.85);
     r(-8,22,48,7,'#16263544');g.translate(14,12);g.scale(big,big);g.translate(-14,-12);
     g.translate(0,Math.sin(performance.now()/420+(a.id?a.id.length:0))*2);
     r(-2,6,30,16,pal[1]);r(2,2,24,12,pal[0]);r(22,-2,10,12,pal[1]);r(4,18,18,5,pal[0]);
     r(-8,8,8,5,pal[1]);r(-12,4,6,6,pal[1]);r(-12,14,6,5,pal[1]);
     r(8,8,3,3,'#13202a');r(26,12,2,12,pal[0]);r(14,0,2,5,pal[0]);
+    if(whale){r(12,4,5,4,pal[0])}
+    else {r(0,10,4,4,pal[0]);r(2,16,6,3,pal[0]);r(16,5,7,3,pal[0])}
     if(magic){g.shadowBlur=12;g.shadowColor=pal[0];r(12,4,5,4,pal[0])}
     g.restore();continue
   }
   if(winged){
     const pal=PAL[a.element]||PAL.风,blue=a.kind==='巨鸟'||a.element==='风'||a.element==='雷';
-    const isBird=/鸟|隼|鹏|枭|凤凰/.test(kind);
+    const isBird=/鸟|隼|鹏|枭|凤凰|鸢/.test(kind);
     const wing=isBird?pal[0]:(blue?'#d6ecfb':'#4d7969'),edge=isBird?pal[1]:(blue?'#515687':'#28384a');
     r(-5,21,45,7,'#16263550');g.translate(0,-14+Math.sin(performance.now()/300)*3);
     for(const side of [-1,1]){
@@ -3208,7 +3231,8 @@ function drawAnimals(g,r,z,animals,portrait=false){
   if(deer){r(20,2,2,7,'#674735');r(16,4,5,2,'#674735');r(10,14,3,2,'#ffe9bf')}
   else if(sheep)r(7,9,11,4,fur);
   else if(kind.includes('岩羊')){r(17,4,3,5,'#6f6657');r(22,4,3,5,'#6f6657');r(0,9,5,4,fur)}
-  else if(kind.includes('狐')){r(16,3,3,5,fur);r(21,3,3,5,fur);r(0,8,6,6,fur);r(2,13,4,3,'#f6d9b8')}
+  else if(kind.includes('狐')){r(16,3,3,5,fur);r(21,3,3,5,fur);r(0,8,6,6,fur);r(2,13,4,3,'#f6d9b8');if(kind.includes('九尾')){r(-4,4,4,8,'#ffb36b');r(-6,8,4,7,'#ffcf8a')}}
+  else if(kind.includes('麒麟')){r(18,2,2,6,'#e8f7c9');r(23,3,2,5,'#e8f7c9');r(0,7,5,5,'#d8f4e6')}
   else if(kind.includes('狼')){r(17,3,3,5,fur);r(22,3,3,5,fur);r(1,10,4,4,fur);r(22,11,2,2,'#ffe9bf')}
   else r(0,8,4,5,fur);
   g.restore()

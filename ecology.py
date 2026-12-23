@@ -11,27 +11,35 @@ def note(w,msg,p=None):
 def distance(a,b):
     return abs(a['x']-b['x'])+abs(a['y']-b['y'])
 
-# 物种与形态：基础兽分走兽与飞禽（元素决定能力倾向，不等于会飞）。
-# flying 只表示“会飞的物种/形态”，与名字、立绘一致；五份聚合后成为顶点形态。
+# 物种与形态：基础兽分走兽与飞禽/水生（元素决定能力倾向，不等于会飞）。
+# flying 只表示“可越过障碍的移动形态”（飞禽/水生/顶点异兽），与名字、立绘一致。
+# 进化尽量顺着物种本身走：狐→九尾狐、鸟→凤凰、鹿→麒麟、鲤→巨鲸、狼→狼王、羊→磐岳巨兽。
 SPECIES = {
-    '火狐': dict(element='火', flying=False, giant='赤焰火狐', apex='火凤凰', apex_flying=True),
+    '火狐': dict(element='火', flying=False, giant='赤焰火狐', apex='九尾炎狐', apex_flying=False),
     '火鸟': dict(element='火', flying=True, giant='赤羽火鸟', apex='火凤凰', apex_flying=True),
-    '风狼': dict(element='风', flying=False, giant='巨风狼', apex='裂空风龙', apex_flying=True),
-    '风鸟': dict(element='风', flying=True, giant='青羽风鸟', apex='风隼', apex_flying=True),
-    '水鹿': dict(element='水', flying=False, giant='巨水鹿', apex='渊海巨鲸', apex_flying=True),
-    '水鹭': dict(element='水', flying=True, giant='白羽水鹭', apex='渊海巨鲸', apex_flying=True),
-    '岩羊': dict(element='土', flying=False, giant='巨岩羊', apex='磐岳巨兽', apex_flying=False),
+    '风狼': dict(element='风', flying=False, giant='巨风狼', apex='苍风狼王', apex_flying=False),
+    '风鸟': dict(element='风', flying=True, giant='青羽风隼', apex='裂空风龙', apex_flying=True),
+    '水鹿': dict(element='水', flying=False, giant='灵泉水鹿', apex='水麒麟', apex_flying=False),
+    '水鲤': dict(element='水', flying=True, giant='锦鳞水鲤', apex='渊海巨鲸', apex_flying=True),
+    '水鹭': dict(element='水', flying=True, giant='白羽水鹭', apex='渊海巨鲸', apex_flying=True),  # 旧档兼容
+    '岩羊': dict(element='土', flying=False, giant='磐岩羊', apex='磐岳巨兽', apex_flying=False),
     '土枭': dict(element='土', flying=True, giant='巨土枭', apex='岩羽巨枭', apex_flying=True),
-    '雷狼': dict(element='雷', flying=False, giant='巨雷狼', apex='雷鹏', apex_flying=True),
+    '雷狼': dict(element='雷', flying=False, giant='巨雷狼', apex='雷兽', apex_flying=False),
     '雷鸟': dict(element='雷', flying=True, giant='紫羽雷鸟', apex='雷鹏', apex_flying=True),
 }
-BASE_SPECIES = {'火': ('火狐', '火鸟'), '风': ('风狼', '风鸟'), '水': ('水鹿', '水鹭'),
+BASE_SPECIES = {'火': ('火狐', '火鸟'), '风': ('风狼', '风鸟'), '水': ('水鹿', '水鲤'),
                 '土': ('岩羊', '土枭'), '雷': ('雷狼', '雷鸟')}
-MIXED_APEX = {'风雷': '风雷隼'}      # 风+雷同躯聚合到五份：混血顶点
+# 混系顶点：仅限恰好两种属性，十种组合各有一个混血形态。
+MIXED_APEX = {
+    '火水': ('沸渊龙', True), '火风': ('焚风鸢', True), '火土': ('熔岩兽', False),
+    '火雷': ('炎雷兽', False), '水风': ('沧风龙', True), '水土': ('泽岳巨龟', False),
+    '水雷': ('霆渊鲸', True), '风土': ('岚岩兽', False), '风雷': ('风雷隼', True),
+    '土雷': ('震岳兽', False),
+}
 
 
 def base_species(element, index):
-    """第 index 份（从 1 起）元素兽的基础物种：每四只里有一只是飞禽，其余为走兽。"""
+    """第 index 份（从 1 起）元素兽的基础物种：每四只里有一只是飞禽/水生，其余为走兽。"""
     ground, air = BASE_SPECIES.get(element, ('风狼', '风鸟'))
     return air if index % 4 == 0 else ground
 
@@ -41,9 +49,10 @@ def species_form(species, n, types):
     meta = SPECIES.get(species) or SPECIES.get('风狼')
     mixed = {k for k, v in types.items() if v > 0}
     if n >= 5:
-        for combo, name in MIXED_APEX.items():
-            if set(combo) <= mixed:
-                return name, True
+        if len(mixed) == 2:
+            key = ''.join(sorted(mixed, key='火水风土雷'.index))
+            if key in MIXED_APEX:
+                return MIXED_APEX[key]
         return meta['apex'], bool(meta['apex_flying'])
     if n >= 3:
         return meta['giant'], bool(meta['flying'])
@@ -59,7 +68,9 @@ def adapt(z,a):
     kind,flying=species_form(species,n,types)
     hp=(2 if flying else 4)+min(n-1,4)
     a.update(element=element,flying=flying,maxHp=hp,hp=hp,strength=n,kind=kind)
-    a.setdefault('pack',a['species']+str((int(a['id'][1:])-1)//6))
+    if 'pack' not in a:
+        tail=''.join(ch for ch in str(a['id'])[1:] if ch.isdigit())
+        a['pack']=a['species']+str(((int(tail)-1)//6) if tail else 0)
 
 def preference(w,a,x,y):
     import regions
@@ -122,6 +133,7 @@ def family_loss(w,a,hunter,r):
 
 def setup(w):
     z=w['wild']
+    z.setdefault('motes',{})
     if z.get('ecology'):
         if not z.get('packs'):
             for a in z['animals']:
@@ -327,12 +339,119 @@ def ecology(w,d,r):
             else:a['prey']=b['id']
             break
 
+def process_motes(w,d,r,people):
+    """地上的无主超凡特性：人、超凡兽、普通野兽靠近都能拾取；每 30 日有些会在附近漂移。"""
+    z=w['wild']
+    motes=z.setdefault('motes',{})
+    if not motes:return
+    for p in people:
+        if not p.get('alive') or p.get('avatar'):continue
+        for uid,(mx,my) in list(motes.items()):
+            if abs(p['x']-mx)+abs(p['y']-my)<=1:
+                motes.pop(uid);z['spirits'][uid]=p['id']
+                absorb(w,p,uid)
+                W.add_memory(p,d,f'我在村外拾起了一份{uid[0]}之特性。')
+                note(w,f'{p["name"]}在野外拾得一份「{uid[0]}」之特性。',p)
+                break
+    for a in list(z['animals']):
+        for uid,(mx,my) in list(motes.items()):
+            if abs(a['x']-mx)+abs(a['y']-my)<=1:
+                motes.pop(uid);z['spirits'][uid]=a['id']
+                if a.get('species'):
+                    old=a.get('kind')
+                    adapt(z,a)
+                    note(w,f'{old}吞下地上的「{uid[0]}」之特性，聚合成{a["kind"]}。')
+                else:
+                    species=BASE_SPECIES[uid[0]][0]
+                    old_kind=a.get('kind','野兽')
+                    used={x['id'] for x in z['animals']}|set(z['spirits'])
+                    tail=1000
+                    while f'{uid[0]}{tail}' in used:tail+=1
+                    a['id']=f'{uid[0]}{tail}'
+                    z['spirits'][uid]=a['id']
+                    a['species']=species
+                    a['pack']=species+'0'
+                    adapt(z,a)
+                    note(w,f'{old_kind}吞下了地上的「{uid[0]}」之特性，化作{species}！')
+                break
+    if d%30==0:
+        for uid,(mx,my) in list(motes.items()):
+            if r.random()<0.5:
+                opts=[(mx+i,my+j) for i,j in ((1,0),(-1,0),(0,1),(0,-1)) if W.walkable(w,mx+i,my+j)]
+                if opts:motes[uid]=list(r.choice(opts))
+
+
+def _earth_move(w,a,d,r):
+    """土系三阶及以上：搬山——在周围隆起山石，永久改变地形。"""
+    import town
+    z=w['wild']
+    raised=0
+    for _ in range(40):
+        if raised>=3:break
+        dx,dy=r.randint(-4,4),r.randint(-4,4)
+        if not 2<=abs(dx)+abs(dy)<=4:continue
+        x,y=a['x']+dx,a['y']+dy
+        if W.tile_at(w,x,y)!=0 or town.taken(w,x,y,1):continue
+        if any(a2[:2]==[x,y] for a2 in z['rocks']):continue
+        if any(abs(x-p['x'])<=1 and abs(y-p['y'])<=1 for p in W.alive_people(w)):continue
+        W._tiles(w)[y][x]=9
+        raised+=1
+    if raised:
+        W.refresh_forage(w)
+        note(w,f'{a["kind"]}搬山——周围隆隆隆起{raised}格山石，地形为之改变。')
+
+
+def _water_flood(w,a,d,r):
+    """水系三阶及以上：兴风作浪——靠近活人时可能发动洪水。"""
+    if d<w.get('weather',{}).get('flood_until',0):return
+    if not any(distance(a,p)<=14 for p in W.alive_people(w) if not p.get('avatar')):return
+    if r.random()>=0.45:return
+    W.do_disaster(w,'洪水',d)
+    note(w,f'{a["kind"]}兴风作浪，引来一场大水。')
+
+
+def _thunder_strike(w,a,d,r):
+    """雷系三阶及以上：落雷——远程击杀附近身怀特性的生灵并夺走其特性。"""
+    z=w['wild']
+    targets=[b for b in z['animals'] if b.get('species') and b['id']!=a['id']
+             and b.get('pack')!=a.get('pack') and distance(a,b)<=8]
+    if not targets:
+        targets=[{'x':p['x'],'y':p['y'],'id':p['id'],'_person':p} for p in W.alive_people(w)
+                 if not p.get('avatar') and p['id'] in z['spirits'].values() and distance(a,p)<=8]
+    if not targets or r.random()>=0.6:return
+    t=r.choice(targets)
+    W.add_fx(w,'闪电',tile=[t['x'],t['y']],life=8)
+    if t.get('_person'):
+        p=t['_person']
+        p['beastKiller']=a['id']
+        W.kill(w,p,d,'被雷电劈中',r)
+        note(w,f'一道落雷劈下——{a["kind"]}借雷电击杀了{p["name"]}，夺走了TA身上的特性。')
+    else:
+        old_kind=t['kind']
+        bite(w,a,t)
+        note(w,f'一道落雷劈下——{a["kind"]}借雷电击杀{old_kind}，夺得它的特性。')
+
+
+def beast_feats(w,d,beasts,r):
+    """超凡兽的元素本事：让兽不只是数值，也能像神迹一样改变世界。"""
+    z=w['wild']
+    for a in list(beasts):
+        if a['id'] not in {b['id'] for b in z['animals']}:continue
+        if a.get('strength',0)<3:continue
+        el=a.get('element')
+        if el=='土' and d%30==0:_earth_move(w,a,d,r)
+        elif el=='水' and d%60==0:_water_flood(w,a,d,r)
+        elif el=='雷' and d%60==30:_thunder_strike(w,a,d,r)
+
+
 def daily(w,d,busy,people):
     import town
     z=w['wild']
     t=town.data(w)
     r=random.Random(w['seed']+d*991)
     ecology(w,d,r)
+    process_motes(w,d,r,people)
+    beast_feats(w,d,[a for a in z['animals'] if a.get('species')],r)
     if not z['bows'] and t['iron']>=2 and w.get('wood',0)>=15 and any(a['kind']=='工坊' and a['hp'] for a in t['sites']):
         t['iron']-=2
         w['wood']-=2

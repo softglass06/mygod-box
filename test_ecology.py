@@ -49,7 +49,10 @@ class Ecology(unittest.TestCase):
             town.init(w,dict(size=width))
             z=wild.init(w)
             beasts=[a for a in z['animals'] if a.get('species')]
-            self.assertEqual(len(beasts),len(z['spirits']))
+            self.assertEqual(len(beasts)+len(z['motes']),len(z['spirits']))
+            self.assertEqual(len([k for k,v in z['spirits'].items() if v=='mote']),len(z['motes']))
+            self.assertGreater(len(z['motes']),0,'应有一部分无主特性散落在地图上')
+            self.assertGreater(len(beasts),60,'特性总量应比旧版多投一些')
             self.assertEqual(len({(int(a['x']>=width/2),int(a['y']>=width*.3)) for a in beasts}),4)
             self.assertTrue(all(W.walkable(w,a['x'],a['y']) for a in beasts))
 
@@ -66,12 +69,30 @@ class Ecology(unittest.TestCase):
         for uid in ['风2','风3']:E.bite(self.w,wolf,self.beast(uid))
         self.assertEqual(wolf['kind'],'巨风狼')
         self.assertFalse(wolf['flying'])
+        # 风狼一路走到五份仍是狼王，不会变成鸟或龙
         for uid in ['风4','风5']:E.bite(self.w,wolf,self.beast(uid))
-        self.assertEqual(wolf['kind'],'裂空风龙')
-        self.assertTrue(wolf['flying'])
-        kinds={a['kind'] for a in self.z['animals'] if a.get('species')}
-        for k in kinds:
-            if k.endswith('鸟') or k in ('土枭',):self.assertNotIn('狼',k)
+        self.assertEqual(wolf['kind'],'苍风狼王')
+        self.assertFalse(wolf['flying'])
+        # 火狐不能进化成凤凰：走的是九尾炎狐
+        fox=self.beast('火1')
+        for uid in ['火2','火3','火4','火5']:E.bite(self.w,fox,self.beast(uid))
+        self.assertEqual(fox['kind'],'九尾炎狐')
+        self.assertFalse(fox['flying'])
+        # 火鸟五份才是凤凰
+        firebird=self.beast('火8')
+        self.assertEqual(firebird['kind'],'火鸟')
+        for uid in ['火6','火7','火9','火10']:E.bite(self.w,firebird,self.beast(uid))
+        self.assertEqual(firebird['kind'],'火凤凰')
+        self.assertTrue(firebird['flying'])
+
+    def test_all_ten_mixed_apexes(self):
+        self.assertEqual(len(E.MIXED_APEX),10)
+        for combo,(name,flying) in E.MIXED_APEX.items():
+            species=E.BASE_SPECIES[combo[0]][0]
+            types={combo[0]:4,combo[1]:1}
+            self.assertEqual(E.species_form(species,5,types),(name,flying),combo)
+        # 混系只限两种属性：三种元素不触发混血顶点
+        self.assertEqual(E.species_form('火狐',5,{'火':3,'风':1,'雷':1}),('九尾炎狐',False))
 
     def test_mixed_wind_thunder_apex(self):
         a=self.beast('雷5')
@@ -82,18 +103,91 @@ class Ecology(unittest.TestCase):
         self.assertTrue(a['flying'])
 
     def test_evolve_and_air(self):
-        for e,kind in [('火','火凤凰'),('风','裂空风龙')]:
-            a=self.beast(e+'1')
-            for uid in [e+'2',e+'3',e+'4',e+'5']:E.bite(self.w,a,self.beast(uid))
+        for base,kind in [('火4','火凤凰'),('风4','裂空风龙')]:
+            a=self.beast(base)
+            e=base[0]
+            others=[e+str(i) for i in range(1,7) if e+str(i)!=base][:4]
+            for uid in others:E.bite(self.w,a,self.beast(uid))
             self.assertTrue(a['flying'])
             self.assertEqual(a['kind'],kind)
             self.z['hunt']=dict(target=a['id'],party=['p1','p2'],until=300)
             wild.step(self.w,200,set())
             self.assertNotIn('hunt',self.z)
             self.assertEqual(a['strength'],5)
-        E.bite(self.w,a,self.beast('火1'))
-        self.assertEqual(a['strength'],10)
-        self.assertEqual(len(self.z['spirits']),60)
+        # 风5份 + 火1份：两属性混系顶点
+        E.bite(self.w,a,self.beast('火6'))
+        self.assertEqual(a['strength'],6)
+        self.assertEqual(a['kind'],'焚风鸢')
+        self.assertEqual(len(self.z['spirits']),90)
+
+    def test_motes_absorb_human_beast_and_ordinary_animal(self):
+        z=self.z
+        w=self.w
+        # 人拾取
+        uid,pos=next((k,v) for k,v in z['motes'].items() if k[0]=='火')
+        self.a['x'],self.a['y']=pos[0],pos[1]
+        E.process_motes(w,5,random.Random(1),[self.a])
+        self.assertNotIn(uid,z['motes'])
+        self.assertEqual(z['spirits'][uid],'p1')
+        self.assertEqual(self.a.get('pathElement'),'火')
+        # 超凡兽吞下，聚合数增加
+        before=self.beast('水1')
+        self.assertEqual(before['strength'],1)
+        uid,pos=next((k,v) for k,v in z['motes'].items() if k[0]=='水')
+        before.update(x=pos[0],y=pos[1])
+        E.process_motes(w,6,random.Random(1),[self.b])
+        self.assertEqual(before['strength'],2)
+        self.assertEqual(z['spirits'][uid],before['id'])
+        # 普通动物吸收特性 → 化作超凡动物
+        normal=next(a for a in z['animals'] if not a.get('species') and a['kind']=='羊')
+        uid,pos=next((k,v) for k,v in z['motes'].items() if k[0]=='土')
+        normal.update(x=pos[0],y=pos[1])
+        E.process_motes(w,7,random.Random(1),[self.b])
+        self.assertIn(normal.get('species'),E.SPECIES)
+        self.assertEqual(normal['kind'],'岩羊')
+        self.assertTrue(normal['id'][0] in '火水风土雷')
+        self.assertEqual(z['spirits'][uid],normal['id'])
+        self.assertEqual(normal['strength'],1)
+
+    def test_earth_beast_moves_mountain(self):
+        a=self.beast('土1')
+        for uid in ['土2','土3']:E.bite(self.w,a,self.beast(uid))
+        self.assertEqual(a['kind'],'磐岩羊')
+        cx,cy=60,24
+        for i in range(-5,6):
+            for j in range(-5,6):W._tiles(self.w)[cy+j][cx+i]=0
+        a.update(x=cx,y=cy)
+        mountains=lambda:sum(row.count(9) for row in W._tiles(self.w))
+        before=mountains()
+        E._earth_move(self.w,a,30,random.Random(4))
+        self.assertGreater(mountains(),before)
+        self.assertTrue(any('搬山' in m[1] for m in self.z['log']))
+
+    def test_water_beast_floods(self):
+        a=self.beast('水1')
+        for uid in ['水2','水3']:E.bite(self.w,a,self.beast(uid))
+        self.assertEqual(a['strength'],3)
+        a.update(x=self.a['x']+2,y=self.a['y'])
+        self.w['weather']['flood_until']=0
+        stock=self.w['stockpile']
+        E._water_flood(self.w,a,60,random.Random(1))
+        self.assertGreater(self.w['weather']['flood_until'],60)
+        self.assertLess(self.w['stockpile'],stock)
+        self.assertTrue(any('大水' in m[1] for m in self.z['log']))
+
+    def test_thunder_beast_steals_traits(self):
+        a=self.beast('雷1')
+        for uid in ['雷2','雷3']:E.bite(self.w,a,self.beast(uid))
+        self.assertEqual(a['strength'],3)
+        victim=self.beast('雷9')
+        victim.update(x=a['x']+3,y=a['y'])
+        self.z['animals']=[a,victim]
+        before=len(self.z['spirits'])
+        E._thunder_strike(self.w,a,30,random.Random(1))
+        self.assertNotIn(victim,self.z['animals'])
+        self.assertEqual(a['strength'],4)
+        self.assertEqual(len(self.z['spirits']),before)
+        self.assertTrue(any('落雷' in m[1] for m in self.z['log']))
 
     def test_real_lesson(self):
         self.take('火1',self.a)

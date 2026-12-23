@@ -27,7 +27,7 @@ class Elements(unittest.TestCase):
         W.do_resurrect(self.w,self.a,1)
         self.assertEqual(wild.power(self.z,'p1','火'),0)
         self.assertEqual(wild.power(self.z,'p2','火'),6)
-        self.assertEqual(len(self.z['spirits']),60)
+        self.assertEqual(len(self.z['spirits']),90)
 
     def test_prayer(self):
         self.give(1,self.b)
@@ -47,8 +47,7 @@ class Elements(unittest.TestCase):
             W.advance_day(self.w)
             live={a['id'] for a in self.z['animals']}
             self.assertEqual(set(self.z['spirits']),ids)
-            self.assertTrue(set(self.z['spirits'].values())<=live|{p['id'] for p in self.w['people']})
-            if self.w['day']<180:self.assertTrue(ids<=live)
+            self.assertTrue(set(self.z['spirits'].values())<=(live|{p['id'] for p in self.w['people']}|{'mote'}))
         # 长局可能因兽袭/饥荒凋零到无人采矿，这里只核对岩石账本完好、不凭空增减
         self.assertTrue(all(0 <= a[2] <= 24 for a in self.z['rocks']))
 
