@@ -62,7 +62,7 @@ PRAYER_KINDS = ['food', 'love', 'family', 'sick', 'grief', 'conflict', 'faith', 
 PRAYER_LABEL = {'thanks':'感恩',
     'food': '求食', 'love': '求缘', 'family': '为家人', 'sick': '求愈',
     'grief': '思念', 'conflict': '索还本心', 'faith': '问道', 'peace': '平安',
-    'rain': '求雨', 'punish': '求罚',
+    'rain': '求雨', 'punish': '求罚', 'accuse': '质问',
 }
 PRAYER_PAIN = {'conflict': 78, 'grief': 72, 'sick': 68, 'food': 55, 'love': 44,
                'family': 38, 'faith': 25, 'peace': 18, 'rain': 36, 'punish': 40}

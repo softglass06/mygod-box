@@ -685,6 +685,7 @@ function oathCardHtml(p) {
   if (p.isChild) tags.push('<span class="tag">孩童</span>');
   if (p.sick) tags.push(`<span class="tag sick">染病 · 余 ${p.sickDays} 日</span>`);
   if (p.watched) tags.push('<span class="tag gold">眷顾中</span>');
+  if (p.hero) tags.push('<span class="tag gold">英雄</span>');
   if (p.authority) tags.push(`<span class="tag pink">持有权柄 · ${esc(p.authority)}</span>`);
   if (p.prayer) tags.push('<span class="tag gold">正在祈愿</span>');
   h += `<div class="tags">${tags.join('')}</div>`;
@@ -706,7 +707,7 @@ function oathCardHtml(p) {
   }
   const obs = [...(p.observations || [])].reverse();
   h += `<h4>近来可见</h4>` + (obs.length
-    ? obs.slice(0, 8).map(o => `<div class="mem"><span>第${o.day}日</span>${esc(o.text)}</div>`).join('')
+    ? obs.slice(0, 8).map(o => `<div class="mem"><span>第${o.day}日</span>${o.clue?'<span class="tag pink" style="margin-right:5px">线索</span>':''}${esc(o.text)}</div>`).join('')
     : '<div class="mem">还没有什么值得留意的。</div>');
   const evs = [...(p.publicEvents || [])].reverse();
   if (evs.length) h += `<h4>参与的大事</h4>` + evs.slice(0, 6).map(e => `<div class="mem"><span>第${e.day}日</span>${esc(e.text)}</div>`).join('');
@@ -1230,12 +1231,15 @@ async function prayConfirm() {
 function showReceipt(r) {
   if (!r) return;
   const lines = (r.lines || []).map(l => `<p>${esc(l)}</p>`).join('');
+  const rx = r.reaction;
+  const reaction = rx ? `<div class="talk-stage receipt-react"><div class="turn npc"><div class="turn-who">${esc(rx.who || '')}</div>${rx.note ? `<div class="turn-note">${esc(rx.note)}</div>` : ''}<div class="turn-bubble">${esc(rx.text || '')}</div></div>${rx.hint ? `<div class="turn narr">${esc(rx.hint)}</div>` : ''}</div>` : '';
   openModal(`
     <div class="modal-head">
       <div><div class="modal-kicker">神迹回执 · 第 ${r.day} 日</div><h3>${esc(r.title || '回应')}</h3></div>
       <button class="x" data-act="closeModal" aria-label="关闭">✕</button>
     </div>
     <p class="reply-text">${esc(r.summary || '')}</p>
+    ${reaction}
     <div class="receipt-lines">${lines}</div>
     ${S && S.era === 'oath' ? '<p class="hint-small">此后几日，留意大事与人物近况——你的选择会在人间慢慢长出余波。</p>' : ''}
     <div class="modal-foot">
@@ -1249,6 +1253,7 @@ function showOathRoster() {
   const rows = sorted.map(p => {
     const tags = [];
     if (p.watched) tags.push('<span>眷顾</span>');
+    if (p.hero) tags.push('<span class="gold">英雄</span>');
     if (p.authority) tags.push(`<span>权柄·${esc(p.authority)}</span>`);
     if (p.prayer) tags.push('<span>祈愿中</span>');
     if (p.sick) tags.push('<span class="sick">染病</span>');
@@ -2586,7 +2591,7 @@ function renderOathMeet(p,r){
   const jail=r.jail;
   const name=ctx.realName||ctx.name||p.name||'陌生人';
   const choicesHtml=(r.choices||[]).map(c=>`<button class="q-opt oath-opt ${c.kind==='followup'?'followup':''} ${c.disabled?'unavailable':''}" data-act="oathChoice" data-key="${escAttr(c.key)}" ${c.disabled?'disabled':''}>
-      <span class="q-opt-label">${c.kind==='followup'?'<span class="fu-tag">追问</span>':''}${esc(c.label)}${c.authority?`<small class="opt-auth">${esc(c.authority)}</small>`:''}</span>
+      <span class="q-opt-label">${c.kind==='followup'?'<span class="fu-tag">追问</span>':''}${esc(c.label)}${c.kind==='menu'?'<span class="menu-arrow"> ›</span>':''}${c.authority?`<small class="opt-auth">${esc(c.authority)}</small>`:''}</span>
       ${(c.hint||c.reason)?`<span class="q-opt-hint">${c.hint?esc(c.hint):''}${c.disabled&&c.reason?`<b class="opt-reason">${esc(c.reason)}</b>`:''}</span>`:''}
     </button>`).join('');
   let extra='';
@@ -2599,7 +2604,7 @@ function renderOathMeet(p,r){
     if(r.ai.used)aiNote=`<div class="ai-note ok">✦ 这段回应由 AI 润色</div>`;
     else if(r.ai.error)aiNote=`<div class="ai-note warn">⚠ AI 台词生成失败：${esc(r.ai.error)} · 已改用本地台词</div>`;
     else if(r.ai.configured===false)aiNote=`<div class="ai-note">本地台词 · AI 未启用</div>`;
-  }else if(r.sClass&&r.met&&r.choices?.length){
+  }else if(r.sClass&&r.met&&r.choices?.length&&r.turns?.length){
     aiNote=`<div class="ai-note">本地台词 · 未请求 AI</div>`;
   }
   const stage=meetTurns.length?meetTurns.map(meetTurnHtml).join(''):`<div class="turn narr">对方没有开口。</div>`;
@@ -2610,6 +2615,7 @@ function renderOathMeet(p,r){
     ${extra}
     <div class="talk-stage" id="talkStage">${stage}</div>
     ${aiNote}
+    ${r.menuTitle?`<div class="talk-trail">${esc(r.menuTitle)}</div>`:''}
     <div class="q-options">${choicesHtml||'<p class="empty-note">对方不再多言。</p>'}</div>`,{kind:'meet',wide:true});
   const st=$('#talkStage');if(st)st.scrollTop=st.scrollHeight;
 }

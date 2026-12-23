@@ -183,10 +183,13 @@ def run(browser, url):
     page.wait_for_function("document.querySelector('.modal') && document.querySelector('.modal').innerText.includes('表明身份')", timeout=8000)
     meet_text = page.locator('.modal').inner_text()
     assert '表明身份' in meet_text, meet_text[:300]
+    # 分层菜单：点「表明身份」→ 子菜单 →「我就是神。」
     page.locator('.oath-opt').filter(has_text='表明身份').click()
+    page.wait_for_function("document.querySelector('.modal') && document.querySelector('.modal').innerText.includes('我就是神')", timeout=8000)
+    page.locator('.oath-opt').filter(has_text='我就是神').click()
     page.wait_for_timeout(600)
     after_reveal = page.locator('.modal').inner_text()
-    assert '我就是神' in after_reveal or '神' in after_reveal, after_reveal[:300]
+    assert '我就是神' in after_reveal, after_reveal[:300]
     shot(page, '54-oath-reveal')
     page.locator('[data-act="closeMeet"]').click()
     page.wait_for_timeout(200)

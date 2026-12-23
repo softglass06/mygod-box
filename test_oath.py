@@ -1215,15 +1215,143 @@ class TestProtectionAndAbsence(OathBase):
 
     def test_journey_stops_at_forced_descent_year_end(self):
         g, w = self.start()
-        w['day'] = 59
-        w['oath']['descent_done_year'] = 1
-        g.journey = {'begin': 59, 'end': 59 + 600, 'population': 4}
-        w['oath']['away'] = True
-        g._journey_step()
-        self.assertIsNone(g.journey)
-        self.assertEqual(w['day'], 61)
-        self.assertEqual(w['oath']['pending_descent'], 2)
-        self.assertEqual(w['returnNews']['era'], 'oath')
+        with g.lock:
+            w['day'] = 59
+            w['oath']['descent_done_year'] = 1
+            g.journey = {'begin': 59, 'end': 59 + 600, 'population': 4}
+            w['oath']['away'] = True
+            g._journey_step()
+            self.assertIsNone(g.journey)
+            self.assertEqual(w['day'], 61)
+            self.assertEqual(w['oath']['pending_descent'], 2)
+            self.assertEqual(w['returnNews']['era'], 'oath')
+
+
+class TestReactionAndMenus(OathBase):
+    def test_refuse_gives_immediate_reaction_and_cools_prayer(self):
+        g, w = self.start()
+        to_day9(w)
+        pr = love_prayer(w)
+        wen = world.by_id(w, 'p3')
+        before_rate = oath.faith_breakdown(w)['total']
+        res = self.respond(pr, 'refuse')
+        rx = res['receipt'].get('reaction')
+        self.assertTrue(rx and rx['text'] and rx['hint'], rx)
+        self.assertEqual(rx['mood'], 'refused')
+        self.assertEqual(rx['who'], '闻舟')
+        self.assertLess(oath.faith_breakdown(w)['total'], before_rate, '拒绝后香火收入应变少')
+        self.assertGreaterEqual(wen['pray_cooldown'], w['day'] + 20, '拒绝后TA会很久不再来祈祷')
+        self.assertLessEqual(wen['god']['public_devotion'], 52.0)
+
+    def test_grant_gives_grateful_reaction(self):
+        g, w = self.start()
+        to_day9(w)
+        pr = love_prayer(w)
+        res = self.respond(pr, 'grant_soft')
+        rx = res['receipt'].get('reaction')
+        self.assertTrue(rx and rx['mood'] == 'granted' and rx['text'], rx)
+
+    def test_met_menus_are_tiered(self):
+        g, w = self.start()
+        w['day'] = 20
+        enter_near(g)
+        g.handle('talk', {'id': 'p1', 'choice': 'greet'})
+        r = g.handle('talk', {'id': 'p1', 'choice': 'menu:chat'})
+        self.assertEqual([c['key'] for c in r['choices']],
+                         ['ask_life', 'ask_altar', 'ask_god', 'menu:root'])
+        r = g.handle('talk', {'id': 'p1', 'choice': 'menu:heart'})
+        keys = [c['key'] for c in r['choices']]
+        self.assertIn('ask_prayer', keys)
+        self.assertIn('ask_old', keys)
+        self.assertNotIn('ask_plot', keys)
+        r = g.handle('talk', {'id': 'p1', 'choice': 'menu:power'})
+        self.assertEqual([c['key'] for c in r['choices']],
+                         ['menu:power_small', 'menu:power_sign', 'menu:power_world', 'menu:root'])
+        r = g.handle('talk', {'id': 'p1', 'choice': 'menu:power_sign'})
+        self.assertEqual([c['key'] for c in r['choices']],
+                         ['act:omen', 'act:heal_light', 'act:public_heal', 'menu:power'])
+        r = g.handle('talk', {'id': 'p1', 'choice': 'menu:root'})
+        self.assertIn('leave', [c['key'] for c in r['choices']])
+        # 未相识时不能直接点菜单
+        g2, w2 = self.start()
+        w2['day'] = 20
+        enter_near(g2)
+        with self.assertRaises(Reject):
+            g2.handle('talk', {'id': 'p1', 'choice': 'menu:chat'})
+
+    def test_plot_investigation_topic(self):
+        g, w = self.start()
+        p = world.by_id(w, 'p3')
+        p['god']['resentment'] = 70.0
+        p['divine_memory'].append({'ledger': None, 'day': w['day'], 'role': 'unanswered',
+                                   'perceived': '神没有听我的祈祷。', 'weight': 80})
+        plot = oath.maybe_seed_plot(w, p, 'test')
+        w['day'] = max(20, plot['since'] + 20)
+        oath.tick_plots(w, w['day'])
+        enter_near(g)
+        av = world.by_id(w, w['visit']['id'])
+        p['x'], p['y'] = av['x'], av['y']
+        g.handle('talk', {'id': 'p3', 'choice': 'greet'})
+        r = g.handle('talk', {'id': 'p3', 'choice': 'menu:heart'})
+        self.assertIn('ask_plot', [c['key'] for c in r['choices']])
+        r = g.handle('talk', {'id': 'p3', 'choice': 'ask_plot'})
+        text = ' '.join(t['text'] for t in r['turns'] if t['who'] == 'npc')
+        self.assertIn('睡不着', text)
+        wen_view = oath.person_view(w, p)
+        self.assertTrue(any(o.get('clue') for o in wen_view['observations']), wen_view['observations'])
+
+    def test_accuse_prayer_and_acknowledge_soothes(self):
+        g, w = self.start()
+        p = world.by_id(w, 'p3')
+        p['god']['resentment'] = 70.0
+        p['divine_memory'].append({'ledger': None, 'day': w['day'], 'role': 'unanswered',
+                                   'perceived': '神没有听我的祈祷。', 'weight': 80})
+        plot = oath.maybe_seed_plot(w, p, 'test')
+        pr = world.start_prayer(w, p, w['day'], random.Random(1), kind='accuse')
+        self.assertEqual(pr['request'], {'want': 'accuse'})
+        self.assertTrue(pr['text'])
+        opts, ordered = self.options(pr)
+        self.assertEqual([o['key'] for o in ordered], ['acknowledge', 'refuse'])
+        self.assertEqual(opts['acknowledge']['cost'], 2)
+        entry = next(e for e in g.state()['prayers'] if e['id'] == pr['id'])
+        self.assertEqual(entry['kindLabel'], '质问')
+        res = self.respond(pr, 'acknowledge')
+        self.assertTrue(res['receipt']['reaction'])
+        self.assertLess(p['god']['resentment'], 70.0)
+        self.assertIn('质问', res['receipt']['summary'])
+
+    def test_heal_grant_brings_thanks_prayer(self):
+        g, w = self.start()
+        w['day'] = 5
+        p1 = world.by_id(w, 'p1')
+        p1['sick_until'] = w['day'] + 9
+        pr = world.start_prayer(w, p1, w['day'], random.Random(1), kind='sick')
+        self.respond(pr, 'grant')
+        for _ in range(6):
+            world.advance_day(w)
+        thanks = [x for x in w['prayers'] if x.get('kind') == 'thanks' and x['pid'] == 'p1']
+        self.assertTrue(thanks, [(x['pid'], x['kind']) for x in w['prayers']])
+        self.assertIn('谢谢你', thanks[0]['text'])
+
+    def test_hero_emerges_from_deeds(self):
+        g, w = self.start()
+        p = world.by_id(w, 'p3')
+        p['god']['resentment'] = 0.0
+        for i in range(2):
+            p['divine_memory'].append({'ledger': None, 'day': w['day'], 'role': 'beneficiary',
+                                       'perceived': '神应了我。', 'weight': 70})
+            w['ledger'].append({'id': 900 + i, 'day': w['day'], 'kind': 'prayer_granted',
+                                'actor': 'god', 'requester': 'p3', 'targets': ['p3'],
+                                'authority': '牵缘', 'public': True, 'detail': {}, 'summary': 'x'})
+        self.assertGreaterEqual(oath.hero_merit(w, p), oath.HERO_MERIT)
+        hero = oath.check_hero(w, p)
+        self.assertIsNotNone(hero)
+        self.assertEqual(hero['title'], '英雄')
+        self.assertTrue(p['hero'])
+        self.assertTrue(any(e['kind'] == 'hero_deed' for e in w['ledger']))
+        self.assertTrue(any(e['kind'] == 'hero' for e in w['world_events']))
+        me = next(x for x in g.state()['people'] if x['name'] == '闻舟')
+        self.assertTrue(me['hero'])
 
 
 class TestPlot(OathBase):
@@ -1347,9 +1475,19 @@ class TestDescentAndJail(OathBase):
         self.assertTrue(r['met'])
         self.assertTrue(w['visit']['met_anyone'])
         keys = [c['key'] for c in r['choices']]
-        for k in ('ask_life', 'ask_altar', 'ask_god', 'reveal', 'deny', 'leave', 'act:bless_small'):
+        for k in ('menu:chat', 'menu:heart', 'menu:power', 'menu:identity', 'leave'):
             self.assertIn(k, keys)
-        self.assertNotIn('ask_prayer', keys)
+        self.assertLessEqual(len(keys), 5, '根菜单应保持精简')
+        # 点「施以神力」→ 一层一层给 3 个左右
+        r = g.handle('talk', {'id': 'p1', 'choice': 'menu:power'})
+        self.assertEqual(r['turns'], [])
+        self.assertIn('menu:power_small', [c['key'] for c in r['choices']])
+        self.assertIn('menu:sign' if False else 'menu:power_sign', [c['key'] for c in r['choices']])
+        r = g.handle('talk', {'id': 'p1', 'choice': 'menu:power_small'})
+        self.assertIn('act:bless_small', [c['key'] for c in r['choices']])
+        r = g.handle('talk', {'id': 'p1', 'choice': 'menu:identity'})
+        self.assertIn('reveal', [c['key'] for c in r['choices']])
+        self.assertNotIn('ask_prayer', keys + [c['key'] for c in r['choices']])
         r = g.handle('talk', {'id': 'p1', 'choice': 'ask_life'})
         self.assertTrue(r['line'])
         # 小吉兆：花 2 信仰，提升感恩

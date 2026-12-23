@@ -68,7 +68,9 @@ GOD_DEFAULTS = {'devotion': 20.0, 'gratitude': 10.0, 'fear': 20.0,
 _ATTITUDE_KEYS = tuple(GOD_DEFAULTS)
 
 WANT_PAIN = {'heal': 68, 'release_twist': 60, 'grief': 62, 'food': 55, 'love': 44,
-             'punish': 40, 'rain': 36, 'family': 38, 'guidance': 25, 'peace': 18, 'thanks': 12}
+             'punish': 40, 'rain': 36, 'family': 38, 'accuse': 50, 'guidance': 25,
+             'peace': 18, 'thanks': 12}
+HERO_MERIT = 5          #  “成大事”累计到这个分数，有领袖器量的人会成为英雄
 
 _REFUSE = {'key': 'refuse', 'label': '不回应', 'cost': 0, 'authority': None,
            'hint': '不作回应。这份祈愿会就此了结，也会被记入你的神迹簿。',
@@ -285,7 +287,8 @@ def daily_faith(w):
 def _want_from_kind(kind):
     return {'sick': 'heal', 'conflict': 'release_twist', 'faith': 'guidance',
             'grief': 'grief', 'love': 'love', 'food': 'food', 'family': 'family',
-            'rain': 'rain', 'punish': 'punish', 'thanks': 'thanks'}.get(kind, 'peace')
+            'rain': 'rain', 'punish': 'punish', 'accuse': 'accuse',
+            'thanks': 'thanks'}.get(kind, 'peace')
 
 
 def request_want(pr):
@@ -338,6 +341,8 @@ def make_request(w, p, kind, about=None):
         return {'want': 'guidance'}, None
     if kind == 'thanks':
         return {'want': 'thanks'}, None
+    if kind == 'accuse':
+        return {'want': 'accuse'}, None
     return {'want': 'peace'}, None
 
 
@@ -372,6 +377,8 @@ def request_wish(w, p, pr):
         return '得到神的指引'
     if want == 'thanks':
         return '谢过神恩'
+    if want == 'accuse':
+        return '问神一句：为什么'
     return '平安'
 
 
@@ -475,6 +482,12 @@ def local_prayer_text(w, p, d, rnd, kind, request):
         ])
     if want == 'release_twist':
         return '我的心像是被谁握在手里，跳得不像我自己的。如果你听得见，请把原来的我还给我。'
+    if want == 'accuse':
+        return rnd.choice([
+            '我跪在这里，不是来求什么的。我只想问你一句——那天我求你的时候，你在哪里？',
+            '你看着我们生，看着我们死。你到底有没有听见？',
+            '我曾经那么信你，可你连头都没有回一下。',
+        ])
     if want == 'grief':
         q = W.by_id(w, req.get('target'))
         if q and q['alive']:
@@ -911,6 +924,14 @@ def prayer_options(w, pr):
             _refuse_option(w),
         ]
 
+    if want == 'accuse':
+        return [
+            _option(w, 'acknowledge', '垂听并致歉', 2, None,
+                    '听TA把积压的话说完，低声说一句：“是我来迟了。”TA的怨念会松动。',
+                    f'需要 2 点信仰。{name}的怨念会松动，伤神线可能因此延后或消散。'),
+            _refuse_option(w),
+        ]
+
     if want == 'guidance':
         return [
             _option(w, 'grant', '应允（指引）', 3, '启迪',
@@ -948,6 +969,57 @@ def _finish(w, pr, p, opt, summary, lines, lid=None, notice_text=None, pid=None)
     return {'day': w['day'], 'title': opt.get('label', '回应'), 'prayer_id': pr['id'],
             'pid': p['id'], 'name': p['name'], 'summary': summary, 'lines': list(lines),
             'ledger': lid, 'twisted': bool(pr.get('twisted')), 'choice': pr.get('choice')}
+
+
+def immediate_reaction(w, pr, key, receipt=None):
+    """回应之后，祈祷者当场的那一个反应：给玩家“TA听见了/TA受伤了”的即时反馈。"""
+    p = W.by_id(w, pr.get('pid'))
+    if not p or not p.get('alive'):
+        return None
+    name = p['name']
+    trait = (p.get('traits') or {}).get('label', '')
+    rnd = random.Random(int(w.get('seed', 0)) * 31 + int(pr.get('id', 0)) * 7 + int(w.get('day', 0)))
+    if key == 'refuse':
+        if is_urgent(w, pr):
+            text = rnd.choice([
+                f'{name}跪在原地，很久都没有起身，膝下的土都压出了印子。',
+                f'{name}抬头看了祭坛一眼，那眼神又冷又硬：“……原来神也是会装聋的。”',
+                f'{name}咬着牙，一句话都没说，临走前朝祭坛啐了一口。',
+            ])
+            hint = f'{name} 不再像从前那样虔诚了：来祈祷的次数会变少，香火也会随之变淡。'
+        else:
+            text = rnd.choice([
+                f'{name}在原地站了很久，像是还在等一个不会来的回答，最后默默走了。',
+                f'{name}什么都没说，只是回头看了祭坛一眼——那眼神淡了下去。',
+                f'{name}慢慢拍掉膝盖上的土，转身离开，没有再回头。',
+            ])
+            hint = f'{name} 往后会少来祭坛，香火可能会淡一些。'
+        note = rnd.choice(['疲惫地叹了口气', '恻恻地看了神像一眼', '嘴角往下压了压'])
+        return {'who': name, 'note': note, 'text': text, 'hint': hint, 'mood': 'refused'}
+    if key == 'acknowledge':
+        return {'who': name, 'note': '长长地舒了一口气',
+                'text': rnd.choice([
+                    f'{name}把额头贴在冰凉的祭坛上，很久才起来：“……有人听见，就够了。”',
+                    f'{name}对着空无一人的祭坛轻声说了声谢谢，起身时脚步轻了。',
+                ]),
+                'hint': f'{name} 心里安稳了些。', 'mood': 'heard'}
+    if str(key).startswith('twist') or (receipt or {}).get('twisted'):
+        return {'who': name, 'note': '怔在原地',
+                'text': rnd.choice([
+                    f'{name}愣住了，脸上的血色一点点褪下去：“这……这就是神的回答？”',
+                    f'{name}张了张嘴，什么都没说出来，转身时肩膀在抖。',
+                ]),
+                'hint': f'{name} 陷入了困惑与痛苦。', 'mood': 'twisted'}
+    lines = [
+        f'{name}扑通一声跪下去，额头贴在泥土上，久久没有抬起。',
+        f'{name}怔了半晌，忽然捂着脸哭出声来，又哭又笑地连声道谢。',
+        f'{name}仰起头望着天，嘴唇动了动，像把什么话咽了回去，只重重磕了个头。',
+    ]
+    if trait in ('倔强', '寡言'):
+        lines.append(f'{name}别过脸去，闷声说了句“谢了”，攥紧的手却慢慢松开了。')
+    return {'who': name, 'note': rnd.choice(['跪在祭坛前', '声音发颤', '眼里含着泪光']),
+            'text': rnd.choice(lines),
+            'hint': f'{name} 的虔诚更深了，此后香火或许会旺一些。', 'mood': 'granted'}
 
 
 def _global_fear(w, delta, exclude=()):
@@ -1735,6 +1807,15 @@ def _guidance(w, c, key):
 
 def _acknowledge(w, c, key):
     d, p, pr, opt = c['d'], c['p'], c['pr'], c['opt']
+    if request_want(pr) == 'accuse':
+        adjust_attitude(w, p, gratitude=10, devotion=4, doubt=-10)
+        lid = ledger_add(w, 'prayer_granted', targets=[p['id']], requester=p['id'],
+                         authority=None, public=False,
+                         detail=_detail(pr, 'acknowledge', effect='heard accusation'),
+                         summary=f'你听完了{p["name"]}的质问。')
+        remember_divine(w, p, lid, d, 'beneficiary', '我把最想问的话问出口了。神没有辩解。', 50)
+        return _finish(w, pr, p, opt, f'你听完了{p["name"]}的质问。',
+                       [f'{p["name"]}把积压已久的话说完了。', 'TA看着祭坛，眼眶慢慢红了。'], lid)
     adjust_attitude(w, p, gratitude=3, devotion=2, public_devotion=1)
     lid = ledger_add(w, 'prayer_granted', targets=[p['id']], requester=p['id'],
                      authority=None, public=False,
@@ -1766,12 +1847,16 @@ def _refuse(w, pr, p, immediate=True):
     p['prayer'] = None
     if p.get('state') == 'pray':
         p.update(state='idle', task=None, tx=None, ty=None, busy_until=0)
-    p['pray_cooldown'] = max(p.get('pray_cooldown', 0), d + 10)
+    p['pray_cooldown'] = max(p.get('pray_cooldown', 0), d + (30 if urgent else 22))
     p['mood'] = '失落'
     if urgent:
-        adjust_attitude(w, p, devotion=-20, resentment=21, doubt=13, public_devotion=-6)
+        adjust_attitude(w, p, devotion=-20, resentment=21, doubt=13, public_devotion=-14)
     else:
-        adjust_attitude(w, p, devotion=-8, resentment=6, doubt=5, public_devotion=-3)
+        adjust_attitude(w, p, devotion=-8, resentment=6, doubt=5, public_devotion=-8)
+    for q in W.alive_people(w):
+        if q['id'] != p['id'] and q.get('family') == p.get('family'):
+            init_person(w, q)
+            adjust_attitude(w, q, public_devotion=-2)
     req = pr.get('request') or {}
     targets = [p['id']] + ([req['target']] if req.get('target') else [])
     lid = ledger_add(w, 'prayer_refused', targets=targets, requester=p['id'], authority=None,
@@ -1934,6 +2019,7 @@ def schedule_aftermath(w, pr, key, receipt):
             _af_obs(w, 8, pid, 'altar_often', f'{pn}近来常去祭坛前跪拜，谢了又谢。', gratitude=5)
             if gtid != pid:
                 _af_event(w, 5, 'aftermath', f'{pn}守在{gtn}床边，直到TA能下地走路。', [pid, gtid])
+            _af_prayer(w, 6, gtid, 'thanks', None, '我的寒热退了。……谢谢你，不管你是谁。')
         elif key == 'twist_transfer':
             to = det.get('transferred_to')
             _af_obs(w, 2, gtid, 'recovered', f'{gtn}的寒热退了，只是精神还有些发虚。', gratitude=4)
@@ -2074,11 +2160,13 @@ def resolve_prayer(w, pr, key, params=None):
     p['pray_cooldown'] = max(p.get('pray_cooldown', 0), d + 10)
     if key == 'refuse':
         rec = _refuse(w, pr, p)
+        rec['reaction'] = immediate_reaction(w, pr, key, rec)
         _plot_soothe_check(w, p, key)
         schedule_aftermath(w, pr, key, rec)
         return rec
     if key == 'acknowledge':
         rec = _acknowledge(w, {'d': d, 'p': p, 'pr': pr, 'opt': opt, 'params': params or {}}, key)
+        rec['reaction'] = immediate_reaction(w, pr, key, rec)
         _plot_soothe(w, p, key)
         schedule_aftermath(w, pr, key, rec)
         return rec
@@ -2086,6 +2174,7 @@ def resolve_prayer(w, pr, key, params=None):
     if not handler:
         raise Reject('这种祈愿暂时无法这样回应。')
     rec = handler(w, {'d': d, 'p': p, 'pr': pr, 'opt': opt, 'params': params or {}}, key)
+    rec['reaction'] = immediate_reaction(w, pr, key, rec)
     _plot_soothe(w, p, key)
     schedule_aftermath(w, pr, key, rec)
     return rec
@@ -2108,6 +2197,10 @@ def daily_prayer_trigger(w, p, d, rnd):
         return None
     if W.age_years(w, p) < 16 or d < 12:
         return None
+    # 心里生了怨的人，有时不再求什么，只是跪下来质问一句。
+    if p.get('divine_plot') and int((p.get('divine_plot') or {}).get('stage', 0)) in (1, 2, 3) \
+            and rnd.random() < 0.12:
+        return W.start_prayer(w, p, d, rnd, kind='accuse')
     weather = w.get('weather', {})
     dry = (d < weather.get('drought_until', 0)
            or (d >= 20 and d - max(weather.get('rain_until', 0), weather.get('last_rain', 0)) >= 28))
@@ -2188,6 +2281,8 @@ def daily(w, d, rnd):
     tick_aftermath(w, d, rnd)
     # 3.6 凡人伤神线：怨念→寻法→准备→设伏（只推进已生出的密谋）
     tick_plots(w, d)
+    # 3.7 英雄：靠成大事自然涌现
+    tick_heroes(w, d)
     # 4. 权柄随人口解封/升级
     sync_authorities(w)
     # 5. 香火重铸与凡人持有者的权柄使用
@@ -2659,6 +2754,75 @@ def _check_plot_ambush(w, v):
     return None
 
 
+# ----------------------------------------------------------------------------
+# 英雄：靠“成大事”自然涌现；有器量的人，在被神应允/庇护/众人感念到一定程度后成为英雄
+# ----------------------------------------------------------------------------
+def hero_merit(w, p):
+    score = 0
+    for m in p.get('divine_memory', []):
+        if m.get('role') == 'beneficiary' and m.get('weight', 0) >= 55:
+            score += 2
+    score += min(4, sum(1 for e in w.get('ledger', [])
+                        if e.get('requester') == p['id'] and e.get('kind') == 'prayer_granted'))
+    if p.get('saved_count', 0):
+        score += 2
+    if float((p.get('god') or {}).get('public_devotion', 0)) >= 70:
+        score += 2
+    return score
+
+
+def check_hero(w, p):
+    if not p or not p.get('alive') or p.get('avatar') or p.get('hero'):
+        return None
+    if W.age_years(w, p) < 16:
+        return None
+    gifts = p.get('gifts') or {}
+    drive = (float(gifts.get('野心', 0) or 0) >= 55
+             or (float(gifts.get('领导', 0) or 0) >= 60 and float(gifts.get('魅力', 0) or 0) >= 50))
+    if not drive:
+        return None
+    score = hero_merit(w, p)
+    if score < HERO_MERIT:
+        return None
+    init_person(w, p)
+    followers = []
+    for q in W.alive_people(w):
+        if q['id'] == p['id'] or q.get('avatar'):
+            continue
+        rv = (q.get('rel') or {}).get(p['id']) or {}
+        init_person(w, q)
+        if float(rv.get('love', 0)) + float(rv.get('trust', 0)) >= 140 and len(followers) < 6:
+            followers.append(q['id'])
+            adjust_attitude(w, q, public_devotion=5)
+        adjust_attitude(w, q, public_devotion=2)
+    p['hero'] = {'since': w['day'], 'title': '英雄', 'agenda': '护住河湾的人', 'followers': followers}
+    adjust_attitude(w, p, public_devotion=8, devotion=4)
+    txt = f'河湾出了个英雄——{p["name"]}。人们说，TA做的事，神都看在眼里。'
+    W.add_notice(w, 'miracle', txt, p['id'])
+    ledger_add(w, 'hero_deed', actor=p['id'], targets=[p['id']], requester=p['id'], authority=None,
+               public=True, detail={'merit': score, 'followers': list(followers)},
+               summary=txt, event_kind='hero',
+               event_text=f'{p["name"]}成了河湾人人称道的英雄。', event_pids=[p['id']])
+    for q in w['people']:
+        if p['id'] in (q.get('rel') or {}) and q['id'] != p['id']:
+            W.add_memory(q, w['day'], f'{p["name"]}成了大家口中的英雄。')
+    return p['hero']
+
+
+def tick_heroes(w, d):
+    for p in W.alive_people(w):
+        if p.get('avatar'):
+            continue
+        init_person(w, p)
+        if p.get('hero'):
+            if float(p['god'].get('resentment', 0)) >= 55 \
+                    and not any(o.get('kind') == 'hero_doubt' for o in p.get('observations', [])[-6:]):
+                add_observation(w, p, 'hero_doubt',
+                                f'{p["name"]}在人前依然恭敬，提起神时却总留着半分余地。')
+            continue
+        check_hero(w, p)
+
+
 def return_summary(w, trip):
     """跨年归来的摘要：离开期间的人事、关注者生死、账本与大事。"""
     st = w.setdefault('oath', default_oath())
@@ -3057,7 +3221,17 @@ def _talk_context(w, p, q):
             'prayer': prv if known else None, 'authority': q.get('authority')}
 
 
-def _talk_choices(w, v, p, q, revealed, followups=None):
+def _plot_clues_of(q):
+    return [o for o in (q.get('observations') or []) if str(o.get('kind', '')).startswith('plot_')]
+
+
+_MENU_TITLES = {'chat': '聊聊近况', 'heart': '问问心事', 'power': '施以神力',
+                'power_small': '一点小动作', 'power_sign': '显一手神迹',
+                'power_world': '风雨与丰歉', 'identity': '表明身份'}
+
+
+def _talk_choices(w, v, p, q, revealed, followups=None, menu=None):
+    """分层选项：根菜单 3~4 项，点进去再给 3 个左右，像 galgame 的分支那样一层层选。"""
     d = w['day']
     met = q['id'] in p.setdefault('met', [])
     if v.get('jailed'):
@@ -3083,38 +3257,90 @@ def _talk_choices(w, v, p, q, revealed, followups=None):
             {'key': 'greet', 'label': '打个招呼，问问TA的名字', 'kind': 'topic'},
             {'key': 'leave', 'label': '不多打扰，告辞', 'kind': 'leave'},
         ]
-    choices = []
+    back = lambda key='menu:root', label='↩ 换个话题': {'key': key, 'label': label, 'kind': 'menu'}
     if followups:
-        choices.extend(dict(f) for f in followups)
-    choices.extend([
-        {'key': 'ask_life', 'label': '问问近况', 'kind': 'topic'},
-        {'key': 'ask_altar', 'label': '问问TA近来去不去祭坛', 'kind': 'topic'},
-        {'key': 'ask_god', 'label': '问问TA对神的看法', 'kind': 'topic'},
-    ])
-    if q.get('prayer'):
-        choices.append({'key': 'ask_prayer', 'label': '问问TA向神求了什么', 'kind': 'topic'})
-    if q.get('divine_memory') or any(q['id'] in e.get('pids', []) for e in w.get('world_events', [])):
-        choices.append({'key': 'ask_old', 'label': '问问TA记得的旧事', 'kind': 'topic'})
-    if revealed:
-        if q.get('authority'):
-            choices.append({'key': 'ask_return', 'label': f'劝TA归还权柄「{q["authority"]}」', 'kind': 'identity'})
-    else:
-        choices.append({'key': 'reveal', 'label': '表明身份：「我就是神。」', 'kind': 'identity'})
-        if q.get('divine_memory') or any(e.get('requester') == q['id'] for e in w.get('ledger', [])):
-            choices.append({'key': 'admit_deed', 'label': '只承认那件旧事：「那件事，是我做的。」', 'kind': 'identity'})
-        if q.get('twists') or q.get('divine_memory') and any(
-                m.get('role') in ('requester', 'victim') and m.get('weight', 0) >= 60
-                for m in q.get('divine_memory', [])):
-            choices.append({'key': 'reveal_mock', 'label': '笑着说：「我故意的。」', 'kind': 'identity'})
-        choices.append({'key': 'deny', 'label': '装作凡人：「你认错人了。」', 'kind': 'identity'})
-    for act in avatar_actions(w, v, q):
-        choices.append({'key': 'act:' + act['key'],
-                        'label': f"{act['label']}（{act['cost']} 信仰）",
-                        'kind': 'action', 'cost': act['cost'], 'authority': act['authority'],
-                        'hint': act['hint'], 'disabled': not act['available'],
-                        'reason': act['reason']})
-    choices.append({'key': 'leave', 'label': '告辞', 'kind': 'leave'})
-    return choices
+        out = [dict(f) for f in followups]
+        out.append(back())
+        out.append({'key': 'leave', 'label': '告辞', 'kind': 'leave'})
+        return out
+    if not menu or menu == 'root':
+        rows = [
+            {'key': 'menu:chat', 'label': '聊聊近况', 'kind': 'menu',
+             'hint': '近况、祭坛、TA 对神的看法'},
+            {'key': 'menu:heart', 'label': '问问心事', 'kind': 'menu',
+             'hint': '祈愿、旧事、说不出口的话'},
+            {'key': 'menu:power', 'label': '施以神力', 'kind': 'menu',
+             'hint': '小动作、神迹、风雨与丰歉'},
+        ]
+        if not revealed or q.get('authority'):
+            rows.append({'key': 'menu:identity',
+                         'label': '提到权柄' if revealed else '表明身份',
+                         'kind': 'menu',
+                         'hint': '劝TA归还权柄' if revealed else '「我就是神。」……'})
+        rows.append({'key': 'leave', 'label': '告辞', 'kind': 'leave'})
+        return rows
+    if menu == 'chat':
+        return [
+            {'key': 'ask_life', 'label': '问问近况', 'kind': 'topic'},
+            {'key': 'ask_altar', 'label': '问问TA近来还去不去祭坛', 'kind': 'topic'},
+            {'key': 'ask_god', 'label': '问问TA对神的看法', 'kind': 'topic'},
+            back(),
+        ]
+    if menu == 'heart':
+        rows = [
+            {'key': 'ask_prayer', 'label': '问问TA向神求了什么', 'kind': 'topic'},
+            {'key': 'ask_old', 'label': '问问TA记得的旧事', 'kind': 'topic'},
+        ]
+        if _plot_clues_of(q):
+            rows.append({'key': 'ask_plot', 'label': '问TA夜里在村外做什么', 'kind': 'topic'})
+        rows.append(back())
+        return rows
+    if menu == 'power':
+        return [
+            {'key': 'menu:power_small', 'label': '一点小动作', 'kind': 'menu',
+             'hint': '吉兆、恶作剧、牵动好感'},
+            {'key': 'menu:power_sign', 'label': '显一手神迹', 'kind': 'menu',
+             'hint': '圣光、治愈、当众治病'},
+            {'key': 'menu:power_world', 'label': '风雨与丰歉', 'kind': 'menu',
+             'hint': '整村甘霖、丰收、降下小灾'},
+            back(),
+        ]
+    if menu in ('power_small', 'power_sign', 'power_world'):
+        acts = {a['key']: a for a in avatar_actions(w, v, q)}
+        keymap = {'power_small': ['bless_small', 'prank', 'affection'],
+                  'power_sign': ['omen', 'heal_light', 'public_heal'],
+                  'power_world': ['rain_big', 'harvest_big', 'flood']}[menu]
+        rows = []
+        for k in keymap:
+            act = acts.get(k)
+            if not act:
+                continue
+            rows.append({'key': 'act:' + act['key'],
+                         'label': f"{act['label']}（{act['cost']} 信仰）",
+                         'kind': 'action', 'cost': act['cost'], 'authority': act['authority'],
+                         'hint': act['hint'], 'disabled': not act['available'],
+                         'reason': act['reason']})
+        rows.append(back('menu:power', '↩ 返回'))
+        return rows
+    if menu == 'identity':
+        rows = []
+        if revealed:
+            if q.get('authority'):
+                rows.append({'key': 'ask_return', 'label': f'劝TA归还权柄「{q["authority"]}」',
+                             'kind': 'identity'})
+        else:
+            rows.append({'key': 'reveal', 'label': '「我就是神。」', 'kind': 'identity'})
+            if q.get('divine_memory') or any(e.get('requester') == q['id'] for e in w.get('ledger', [])):
+                rows.append({'key': 'admit_deed', 'label': '只承认那件旧事：「那件事，是我做的。」',
+                             'kind': 'identity'})
+            if q.get('twists') or (q.get('divine_memory') and any(
+                    m.get('role') in ('requester', 'victim') and m.get('weight', 0) >= 60
+                    for m in q.get('divine_memory', []))):
+                rows.append({'key': 'reveal_mock', 'label': '「我故意的。」', 'kind': 'identity'})
+            rows.append({'key': 'deny', 'label': '装作凡人：「你认错人了。」', 'kind': 'identity'})
+        rows.append(back())
+        return rows
+    return []
 
 
 _QUOTE_RE = re.compile(r'“([^”]*)”')
@@ -3177,7 +3403,7 @@ def _join_turns(turns):
 
 
 def _talk_response(w, v, p, q, line='', event=None, ended=False, turns=None, followups=None,
-                   you=None, kind=None, speech=None):
+                   you=None, kind=None, speech=None, menu=None):
     revealed = q['id'] in v.get('revealed_to', [])
     met = q['id'] in p.get('met', [])
     if turns is None:
@@ -3197,7 +3423,7 @@ def _talk_response(w, v, p, q, line='', event=None, ended=False, turns=None, fol
     npc_idx = max((i for i, t in enumerate(turns) if t.get('who') == 'npc'), default=None)
     resp = {'speaker': q['name'] if met else '陌生人',
             'line': line, 'turns': turns,
-            'choices': [] if ended else _talk_choices(w, v, p, q, revealed, followups),
+            'choices': [] if ended else _talk_choices(w, v, p, q, revealed, followups, menu=menu),
             'context': _talk_context(w, p, q), 'jail': jail_view(w, v),
             'revealed': revealed, 'met': met,
             'faith': round(w.get('faith_pool', 0.0), 2), 'ended': bool(ended), 'event': event}
@@ -3207,6 +3433,22 @@ def _talk_response(w, v, p, q, line='', event=None, ended=False, turns=None, fol
     elif not ended and npc_idx is not None:
         resp['_ai'] = {'kind': kind or 'talk', 'you': you or '', 'speech': speech, 'index': npc_idx}
     return resp
+
+
+def _menu_response(w, v, p, q, menu):
+    """点菜单（聊聊/心事/神力/表明身份……）时不开新对话轮，只换出这一层的 2~4 个选项。"""
+    revealed = q['id'] in v.get('revealed_to', [])
+    if q['id'] not in p.get('met', []):
+        raise Reject('先打个招呼，报上名来。')
+    title = _MENU_TITLES.get(menu or '', '')
+    if menu == 'identity' and revealed:
+        title = '提到权柄'
+    return {'speaker': q['name'], 'line': '', 'turns': [],
+            'choices': _talk_choices(w, v, p, q, revealed, menu=menu),
+            'context': _talk_context(w, p, q), 'jail': jail_view(w, v),
+            'revealed': revealed, 'met': True,
+            'faith': round(w.get('faith_pool', 0.0), 2), 'ended': False, 'event': None,
+            'menu': menu or 'root', 'menuTitle': title}
 
 
 def _greet_line(w, p, q, v):
@@ -3746,6 +3988,28 @@ def _local_topic(w, p, q, v, choice):
             else:
                 npc('真没有。你要想听故事，去找祭坛边的老人。', '摆了摆手')
             fkeys = ['fu_old_village', 'fu_old_elder']
+    elif choice == 'ask_plot':
+        n = _bump_talk(p, 'ask_plot')
+        you = '“夜里村外的旧石堆，你去那里做什么？”'
+        plot = q.get('divine_plot') or {}
+        stage = int(plot.get('stage', 0)) if plot else 0
+        if stage >= 3:
+            npc('……你果然什么都知道。', '抬起头，眼里没有一点温度')
+            npc('那就来村口吧。我等你。', '把手里磨了一半的绳子慢慢绕好')
+            att = {'doubt': 4}
+        elif stage == 2:
+            npc('……你听谁说的？', '手不自觉地按住了门后的绳索')
+            npc('修屋顶用的。外乡人管得太宽了。', '别过脸去')
+            att = {'doubt': 5}
+        elif stage == 1:
+            npc('睡不着，去那儿坐坐。', '避开你的目光')
+            npc('……怎么，连夜里去哪也要向神报备？', '声音冷了下来')
+            att = {'resentment': 3}
+        elif plot or any(o.get('kind') in ('plot_clue', 'plot_bait') for o in q.get('observations', [])):
+            npc('旧石堆？我……没去过。', '脸色僵了一瞬')
+        else:
+            npc('旧石堆？我去那儿做什么。', '莫名其妙地看了你一眼')
+        mem = '一个外乡人问起我夜里去村外的事。'
     else:
         return None
     if att:
@@ -4073,6 +4337,10 @@ def _avatar_talk_local(w, body):
             return {'speaker': q['name'], 'line': line, 'choices': [], 'ended': True,
                     'turns': _turns_from_text(p, q, line, known=True)}
         return _talk_response(w, v, p, q, line, you=f'使用神力「{label}」', kind='action')
+    if isinstance(choice, str) and choice.startswith('menu:'):
+        if q['id'] not in met:
+            raise Reject('先打个招呼，报上名来。')
+        return _menu_response(w, v, p, q, choice.split(':', 1)[1])
     revealed = q['id'] in v.get('revealed_to', [])
     if choice in ('reveal', 'admit_deed', 'reveal_mock', 'deny'):
         you_map = {'reveal': '表明身份：“我就是神。”',
@@ -4166,7 +4434,7 @@ def _avatar_talk_local(w, body):
             W.add_notice(w, 'world', '你震开束缚，从囚禁中走了出来。')
             return _talk_response(w, v, p, q, '你周身金光一闪，绳索与门闩齐齐崩断。你走了出去。', you='耗 30 信仰强行破禁', kind='jail')
         raise Reject('此刻只能设法脱身。')
-    if choice in ('ask_life', 'ask_altar', 'ask_god', 'ask_prayer', 'ask_old'):
+    if choice in ('ask_life', 'ask_altar', 'ask_god', 'ask_prayer', 'ask_old', 'ask_plot'):
         return _local_topic(w, p, q, v, choice)
     if choice.startswith('fu_'):
         r = _local_followup(w, p, q, v, choice)
@@ -4437,8 +4705,10 @@ def person_view(w, p):
         'partnerName': partner['name'] if partner and partner['alive'] else None,
         'watched': p['watched'],
         # 只下发可读的线索文本，内部 kind（如 plot_seed / plot_bait）不发给前端
-        'observations': [{'day': o.get('day'), 'text': o.get('text', '')}
+        'observations': [{'day': o.get('day'), 'text': o.get('text', ''),
+                          'clue': str(o.get('kind', '')).startswith('plot_')}
                          for o in p.get('observations', [])[-15:]],
+        'hero': bool(p.get('hero')),
         'publicRelations': rel,
         'publicEvents': events,
         'prayer': pr_view, 'prayerCount': p.get('prayer_count', 0),
