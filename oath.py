@@ -2644,11 +2644,17 @@ def _check_plot_ambush(w, v):
     p = W.by_id(w, v['id'])
     if not p or not p.get('alive'):
         return None
+    d = w['day']
     for q in W.alive_people(w):
         if q['id'] == p['id'] or q.get('avatar'):
             continue
         plot = q.get('divine_plot') or {}
-        if int(plot.get('stage', 0)) == 3 and max(abs(q['x'] - p['x']), abs(q['y'] - p['y'])) <= 3:
+        if int(plot.get('stage', 0)) != 3:
+            continue
+        if d - int(plot.get('last_ambush', -999)) < 30:
+            continue  # 同一场埋伏不会在脱身后立刻重演
+        if max(abs(q['x'] - p['x']), abs(q['y'] - p['y'])) <= 3:
+            plot['last_ambush'] = d
             return _jail_by(w, v, q, cause='plot', kind='plot')
     return None
 

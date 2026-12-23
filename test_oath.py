@@ -1310,6 +1310,28 @@ class TestPlot(OathBase):
         self.assertIsNone(p['divine_plot'], '怨念被安抚到阈值以下，伤神线消散')
         self.assertTrue(any(o['kind'] == 'plot_abandoned' for o in p['observations']))
 
+    def test_plot_ambush_does_not_repeat_immediately(self):
+        g, w = self.start()
+        p = world.by_id(w, 'p3')
+        p['god']['resentment'] = 70.0
+        p['divine_memory'].append({'ledger': None, 'day': w['day'], 'role': 'unanswered',
+                                   'perceived': '神没有听我的祈祷。', 'weight': 80})
+        plot = oath.maybe_seed_plot(w, p, 'test')
+        w['day'] = plot['since'] + 80
+        oath.tick_plots(w, w['day'])
+        g.handle('enter', {'kind': 'new', 'name': '沈川', 'sex': 'm'})
+        v = w['visit']
+        av = world.by_id(w, v['id'])
+        p['x'], p['y'] = av['x'], av['y']
+        self.assertIsNone(oath._check_plot_ambush(w, v))
+        v['jailed'] = {'by': 'p3', 'since': w['day'], 'demand_due': w['day'] + 3,
+                       'refusals': 0, 'kind': 'plot', 'demand': None, 'complied': 0}
+        plot['last_ambush'] = w['day']
+        oath._release_jail(w, v)
+        self.assertIsNone(oath._check_plot_ambush(w, v), '脱身后同一场埋伏不会立刻重演')
+        w['day'] += 30
+        self.assertIsNotNone(oath._check_plot_ambush(w, v))
+
 
 class TestDescentAndJail(OathBase):
     def test_choice_only_talk_and_actions(self):

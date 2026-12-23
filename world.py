@@ -70,7 +70,7 @@ PRAYER_EXPIRE = 14
 
 # 入世（era='oath'）只向玩家推送与人和神有关的通知，旧系统（兽史/场景等）静默。
 OATH_NOTICE_KINDS = ('world', 'prayer', 'hardship', 'miracle', 'disaster', 'death',
-                     'birth', 'couple', 'answer', 'heartbreak', 'aftermath')
+                     'birth', 'couple', 'answer', 'heartbreak', 'aftermath', 'faith')
 
 STEAM = [
     {'key': '水车', 'name': '蒸汽水车', 'need': 25, 'desc': '架在河湾边，每日自动带回 2 份粮食。'},
